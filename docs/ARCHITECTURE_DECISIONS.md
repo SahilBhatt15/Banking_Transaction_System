@@ -759,3 +759,110 @@ Planned implementation:
 Status:
 Design finalized. Java implementation and concurrency
 verification are pending.
+---
+
+## Phase 08 - Java Foundation Architecture Decisions
+
+### Decision: Java and Spring Boot
+
+- Java version: 21 LTS
+- Spring Boot version: 3.5.16
+- Build tool: Maven
+- Packaging: Executable JAR
+
+Reason:
+Simplify application configuration, dependency management,
+testing and deployment.
+
+### Decision: Spring JDBC
+
+- Use JdbcTemplate for database operations.
+- Use explicit SQL queries.
+- Avoid ORM-based abstraction for core transaction processing.
+
+Reason:
+Maintain direct control over SQL queries, database locking
+and financial transaction behaviour.
+
+### Decision: HikariCP Connection Pooling
+
+- Maximum pool size: 20
+- Minimum idle connections: 2
+- Connection timeout: 30000 ms
+- Idle timeout: 600000 ms
+- Maximum lifetime: 1800000 ms
+
+Reason:
+Reuse database connections and control resource consumption
+during concurrent transaction processing.
+
+These initial settings will be evaluated during benchmarking.
+
+### Decision: Environment-Specific Spring Profiles
+
+- Development profile: dev
+- Testing profile: test
+- Common configuration: application.properties
+
+Reason:
+Use the same application code with isolated database
+environments and separate credentials.
+
+### Decision: Environment-Based Credentials
+
+- BANKING_DB_PASSWORD
+- BANKING_TEST_DB_PASSWORD
+
+Reason:
+Prevent database passwords from being hardcoded
+or committed to version control.
+
+### Decision: Constructor Dependency Injection
+
+Use constructor injection for application dependencies.
+
+Reason:
+Make dependencies explicit and improve code maintainability
+and testability.
+
+### Decision: Database Connectivity Verification
+
+Use DatabaseConnectionChecker with CommandLineRunner
+and JdbcTemplate.
+
+Reason:
+Verify actual PostgreSQL connectivity during startup
+and fail startup when database connectivity fails.
+
+### Decision: Standalone Backend Application
+
+- Web application type: none
+- Automatic SQL initialization: disabled
+- REST API and frontend: deferred
+
+Reason:
+Prioritize mandatory transaction processing, concurrency,
+financial correctness and performance requirements.
+
+### Decision: Real Database Integration Testing
+
+- Testing framework: JUnit 5
+- Test database: banking_test_db
+- Test profile: test
+- Foundation tests: 3 passed
+
+Reason:
+Verify application behaviour against real PostgreSQL
+instead of relying exclusively on mocked database operations.
+
+### Decision: Executable JAR Distribution
+
+Use Spring Boot Maven Plugin to package the application
+with its runtime dependencies.
+
+Reason:
+Allow the packaged application to run independently
+without requiring Maven or an IDE.
+
+Status:
+Executable JAR generation and runtime verified.

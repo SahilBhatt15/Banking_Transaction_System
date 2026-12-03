@@ -217,3 +217,133 @@ Current status: No active development blockers.
 - Optional REST API and frontend.
 
 These items must not delay mandatory assignment requirements.
+---
+
+## Phase 08 - Java Foundation Issues and Resolutions
+
+### Issue 01 - XML Declaration Parsing Error
+
+Status: RESOLVED
+
+Error:
+Non-parseable POM.
+Processing instruction cannot have PITarget with reserved XML name.
+
+Cause:
+An empty line appeared before the XML declaration in pom.xml.
+
+Resolution:
+Removed the leading blank line so that the XML declaration
+starts on the first line.
+
+Verification:
+mvn validate - BUILD SUCCESS.
+
+### Issue 02 - Java Package Structure
+
+Status: RESOLVED
+
+Problem:
+DatabaseConnectionChecker.java was initially created
+inside the base package instead of the config package.
+
+Resolution:
+Moved the class into the config directory and corrected
+the package declaration to com.banking.transaction.config.
+
+Verification:
+Application compilation and database connectivity passed.
+
+### Issue 03 - Maven Clean Failure on Windows
+
+Status: RESOLVED
+
+Error:
+Failed to clean project.
+Failed to delete target/classes and target/generated-sources.
+
+Environment:
+Windows 11 with the project stored inside OneDrive Desktop.
+
+Troubleshooting attempts:
+- Retried Maven clean.
+- Inspected Windows Resource Monitor.
+- Paused OneDrive synchronization.
+- Restarted Java Language Server.
+- Closed VS Code.
+- Executed Maven outside VS Code.
+- Restarted Windows.
+- Inspected filesystem attributes.
+
+Finding:
+Generated target directories had ReadOnly attributes.
+ReparsePoint attributes were also present.
+
+Successful resolution:
+
+    attrib -R ".\target\*" /S /D
+    attrib -R ".\target"
+    mvn clean
+
+Verification:
+- Maven clean: BUILD SUCCESS
+- Maven package: BUILD SUCCESS
+- JUnit tests: 3 passed
+- Executable JAR generated and executed successfully.
+
+Precaution:
+Apply these attribute changes only to the Maven-generated
+target directory.
+
+The reason the ReadOnly attributes were originally applied
+has not been conclusively established.
+
+If the issue repeatedly occurs, consider relocating the
+project outside the OneDrive-managed directory.
+
+### Issue 04 - Mockito Dynamic Agent Loading Warning
+
+Status: OPEN - NON-BLOCKING
+
+Description:
+Mockito dynamically attaches a Java agent during testing.
+The JVM warns that future Java releases may restrict this.
+
+Current impact:
+None. All three foundation tests passed on Java 21.
+
+Future action:
+Review explicit Mockito Java agent configuration if required.
+
+### Operational Limitation - Environment Variables
+
+Database password environment variables are scoped to the
+current PowerShell process and its child processes.
+
+They must be configured again when opening a new terminal
+session if they are not already available.
+
+Never hardcode or commit actual database passwords.
+
+### Previous Issue Resolution
+
+The Phase 07 permissions.sql verification is resolved.
+The script successfully executed in both databases.
+
+### Pending Implementation
+
+- Data models and repository layer.
+- Banking transaction processing.
+- Transaction management and row-level locking.
+- Application-level idempotency.
+- Multi-threaded execution.
+- Structured transaction logging.
+- Financial correctness and concurrency testing.
+- SQL reports and performance benchmarking.
+
+### Current Blocking Issues
+
+None reported.
+
+The Java application foundation, PostgreSQL connectivity,
+JUnit tests and executable JAR have been verified.

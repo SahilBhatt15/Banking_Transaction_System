@@ -278,3 +278,76 @@ Database-level implementation does not imply that the
 corresponding Java application functionality is complete.
 A requirement is fully completed only after implementation
 and successful verification.
+---
+
+## Phase 08 - Java Foundation Requirements Checkpoint
+
+### Completed and Verified
+
+- [x] Java 21 LTS development environment.
+- [x] Maven project configuration.
+- [x] Spring Boot 3.5.16 configuration.
+- [x] Required dependencies resolved.
+- [x] Layered Java package structure created.
+- [x] PostgreSQL JDBC driver configured.
+- [x] Spring JdbcTemplate configured.
+- [x] HikariCP connection pooling configured.
+- [x] Development database connectivity verified.
+- [x] Testing database connectivity verified.
+- [x] Environment-specific Spring profiles configured.
+- [x] Database credentials managed through environment variables.
+- [x] JUnit 5 testing framework configured.
+- [x] Three foundation integration tests passed.
+- [x] Executable JAR successfully generated.
+- [x] Standalone JAR execution verified.
+- [x] Database permissions script verified in both environments.
+
+### Partially Completed
+
+- Logging: SLF4J and Logback available.
+  Structured transaction logging remains pending.
+
+- Testing: JUnit framework and three foundation tests verified.
+  Banking business logic and concurrency tests remain pending.
+
+- Transaction management: Spring JDBC infrastructure available.
+  Actual transaction boundaries and rollback handling remain pending.
+
+- Layered architecture: Package directories created.
+  Data models, repositories and services remain pending.
+
+### Mandatory Requirements Still Pending
+
+- [ ] Java banking data models.
+- [ ] Repository layer implementation.
+- [ ] Deposit processing.
+- [ ] Withdrawal processing.
+- [ ] Fund transfer processing.
+- [ ] Transaction commit and rollback.
+- [ ] Pessimistic row-level locking.
+- [ ] Deterministic transfer locking order.
+- [ ] Application-level idempotency.
+- [ ] Custom exception handling.
+- [ ] Bounded thread pool.
+- [ ] Multi-threaded transaction processing.
+- [ ] Structured transaction logging.
+- [ ] Financial correctness testing.
+- [ ] Concurrency integration testing.
+- [ ] SQL analytical reports.
+- [ ] EXPLAIN ANALYZE verification.
+- [ ] Simulation of at least 50,000 transactions per benchmark run.
+- [ ] Performance comparison with 1, 5, 10 and 20 worker threads.
+- [ ] Final documentation and assignment compliance audit.
+
+### Verification Evidence
+
+- Foundation tests executed: 3
+- Tests passed: 3
+- Failures: 0
+- Errors: 0
+- Skipped: 0
+- Maven package: BUILD SUCCESS
+- Executable JAR runtime: Verified
+
+Foundation test success does not establish banking
+transaction correctness or concurrency safety.
