@@ -1,0 +1,662 @@
+
+# Architecture Decisions
+
+## 1. Purpose
+
+This document records the important architectural and
+engineering decisions for the Multi-Threaded Banking
+Transaction Processing System.
+
+Each decision includes the selected approach, alternatives,
+justification, trade-offs, and implementation implications.
+
+All decisions are approved design choices unless otherwise
+specified. Implementation and verification remain pending
+until the relevant development phases are completed.
+
+---
+
+## ADR-001: Java 21 LTS
+
+### Problem
+
+Select a reliable Java version that satisfies the official
+assignment requirements.
+
+### Alternatives
+
+- Java 17 LTS
+- Java 21 LTS
+
+### Decision
+
+Use Eclipse Temurin Java 21 LTS.
+
+### Rationale
+
+- Meets the mandatory Java 17+ requirement.
+- Provides modern Java language features.
+- Supports concurrency and enterprise application development.
+- Long-term support release.
+
+### Trade-offs
+
+The development and execution environments must provide
+a compatible Java version.
+
+### Status
+
+ACCEPTED - Environment verified.
+
+---
+
+## ADR-002: Layered Modular Monolith
+
+### Problem
+
+Select an architecture that is maintainable, understandable,
+and suitable for the assignment scope.
+
+### Alternatives
+
+- Unstructured monolithic application
+- Layered modular monolith
+- Microservices architecture
+
+### Decision
+
+Use a layered modular monolith.
+
+### Rationale
+
+- Clear separation of responsibilities.
+- Simplified development and debugging.
+- Easier transaction management.
+- Easier automated testing.
+- Reduced infrastructure complexity.
+
+### Trade-offs
+
+Application components are deployed together rather than
+independently.
+
+### Implementation Implications
+
+Maintain separate packages for domain models, repositories,
+services, concurrency, configuration, and simulation.
+
+### Status
+
+ACCEPTED - Implementation pending.
+
+---
+
+## ADR-003: Spring Boot
+
+### Problem
+
+Simplify Java application configuration and component
+management.
+
+### Alternatives
+
+- Plain Java
+- Spring Framework
+- Spring Boot
+
+### Decision
+
+Use a compatible stable Spring Boot release.
+
+### Rationale
+
+- Simplifies application configuration.
+- Provides dependency injection.
+- Supports JDBC and transaction management.
+- Integrates with logging and testing libraries.
+
+### Trade-offs
+
+Introduces framework dependencies and requires understanding
+of Spring application configuration.
+
+The exact compatible version will be finalized during
+application foundation setup.
+
+### Status
+
+ACCEPTED - Version selection pending.
+
+---
+
+## ADR-004: PostgreSQL
+
+### Problem
+
+Select a relational database for reliable financial data
+storage and concurrent transactions.
+
+### Alternatives
+
+- MySQL
+- PostgreSQL
+
+### Decision
+
+Use PostgreSQL 17.12 for local development.
+
+### Rationale
+
+- Strong relational database capabilities.
+- Supports ACID transactions.
+- Supports row-level locking.
+- Supports exact numeric data types.
+- Provides database constraints and query analysis tools.
+
+### Trade-offs
+
+Requires database installation, configuration, and
+connection management.
+
+### Status
+
+ACCEPTED - Database environment verified.
+
+---
+
+## ADR-005: Spring JDBC Instead of JPA
+
+### Problem
+
+Select a database access strategy that provides explicit
+control over banking SQL operations.
+
+### Alternatives
+
+- Plain JDBC
+- Spring JDBC with JdbcTemplate
+- Spring Data JPA
+
+### Decision
+
+Use Spring JDBC and JdbcTemplate.
+
+### Rationale
+
+- Direct control over SQL queries.
+- Explicit account-locking operations.
+- Predictable database interactions.
+- Reduced JDBC boilerplate.
+- Demonstrates SQL proficiency.
+
+### Trade-offs
+
+Requires manual SQL queries and database-to-object mapping.
+
+### Status
+
+ACCEPTED - Implementation pending.
+
+---
+
+## ADR-006: Exact Monetary Arithmetic
+
+### Problem
+
+Prevent floating-point precision errors in financial
+calculations.
+
+### Alternatives
+
+- float
+- double
+- Integer minor units
+- BigDecimal
+
+### Decision
+
+Use BigDecimal in Java and NUMERIC(19,2) in PostgreSQL.
+
+### Rationale
+
+- Supports exact decimal monetary calculations.
+- Avoids binary floating-point precision errors.
+- Maintains consistent monetary values between Java
+  and PostgreSQL.
+
+### Trade-offs
+
+Requires explicit precision, scale, range validation,
+and comparison handling.
+
+### Implementation Implications
+
+Reject unsupported monetary precision instead of silently
+rounding transaction amounts.
+
+### Status
+
+ACCEPTED - Implementation pending.
+
+---
+
+## ADR-007: Explicit Database Transactions
+
+### Problem
+
+Ensure that financial operations remain atomic and
+consistent.
+
+### Alternatives
+
+- Independent database updates
+- Declarative transaction management
+- Programmatic transaction management
+
+### Decision
+
+Use Spring TransactionTemplate for explicit transaction
+boundaries.
+
+### Rationale
+
+- Makes transaction boundaries easier to understand.
+- Supports controlled commit and rollback behaviour.
+- Ensures transfer debit and credit operations are atomic.
+
+### Trade-offs
+
+Requires explicit coordination of transaction execution,
+exception handling, and failure persistence.
+
+### Status
+
+ACCEPTED - Implementation pending.
+
+---
+
+## ADR-008: Pessimistic Row-Level Locking
+
+### Problem
+
+Prevent lost updates and incorrect balances when multiple
+transactions operate on the same account.
+
+### Alternatives
+
+- Pessimistic locking
+- Optimistic locking
+- Atomic conditional SQL updates
+
+### Decision
+
+Use PostgreSQL SELECT FOR UPDATE within explicit database
+transactions.
+
+Use READ COMMITTED transaction isolation.
+
+### Rationale
+
+- Protects selected account rows from conflicting updates.
+- Allows validation against the current locked account state.
+- Provides straightforward financial correctness reasoning.
+- Suitable for transfers involving multiple accounts.
+
+### Trade-offs
+
+- Contending transactions may wait for locks.
+- High account contention may reduce throughput.
+- Lock timeouts and deadlocks require appropriate handling.
+
+### Status
+
+ACCEPTED - Implementation pending.
+
+---
+
+## ADR-009: Deterministic Transfer Lock Ordering
+
+### Problem
+
+Reduce deadlock risk during simultaneous transfers between
+the same accounts.
+
+### Alternatives
+
+- Lock source account first
+- Lock destination account first
+- Consistent internal account ID ordering
+
+### Decision
+
+Acquire account locks in ascending internal account ID order.
+
+### Rationale
+
+Consistent ordering reduces circular lock dependencies
+between concurrent transfers.
+
+### Trade-offs
+
+Account identifiers must be resolved before acquiring
+the required locks.
+
+This strategy reduces deadlock risk but does not guarantee
+the elimination of every possible database deadlock.
+
+### Status
+
+ACCEPTED - Implementation pending.
+
+---
+
+## ADR-010: Database-Backed Idempotency
+
+### Problem
+
+Prevent repeated transaction IDs from applying additional
+financial changes.
+
+### Alternatives
+
+- Application-level duplicate checking only
+- In-memory duplicate tracking
+- Database uniqueness and application-level checking
+
+### Decision
+
+Use application-level duplicate detection together with
+a database UNIQUE constraint and atomic transaction ID claim.
+
+### Rationale
+
+Database-enforced uniqueness protects against simultaneous
+duplicate requests and does not depend on application memory.
+
+### Planned Replay Policy
+
+- Identical completed request: Return original outcome.
+- Same ID with different request details: Reject conflict.
+- Concurrent duplicates: At most one financial impact.
+- Uncertain commit outcome: Reconcile before retrying.
+
+### Trade-offs
+
+Requires careful request comparison, database transaction
+coordination, and failure recovery.
+
+### Status
+
+ACCEPTED - Implementation pending.
+
+---
+
+## ADR-011: Bounded Worker Thread Pool
+
+### Problem
+
+Process large workloads without uncontrolled thread creation
+or unbounded task accumulation.
+
+### Alternatives
+
+- One thread per transaction
+- Unbounded executor queue
+- Fixed-size bounded ThreadPoolExecutor
+
+### Decision
+
+Use a configurable ThreadPoolExecutor with a bounded
+task queue, Callable, and Future.
+
+### Rationale
+
+- Reuses worker threads.
+- Controls resource consumption.
+- Supports comparable benchmark configurations.
+- Provides controlled concurrent execution.
+
+### Trade-offs
+
+Queue saturation requires an explicit backpressure strategy.
+
+### Implementation Implications
+
+Support benchmark worker counts of 1, 5, 10, and 20.
+
+Never silently discard accepted transaction requests.
+
+### Status
+
+ACCEPTED - Implementation pending.
+
+---
+
+## ADR-012: HikariCP Connection Pooling
+
+### Problem
+
+Avoid creating a new physical database connection for
+every financial transaction.
+
+### Alternatives
+
+- Direct database connections
+- Database connection pooling
+
+### Decision
+
+Use HikariCP.
+
+### Rationale
+
+- Reuses database connections.
+- Reduces connection creation overhead.
+- Supports configurable connection limits.
+
+### Trade-offs
+
+Workers may wait when all connections are occupied.
+
+Connection pool capacity and worker count must be
+configured independently.
+
+### Status
+
+ACCEPTED - Implementation pending.
+
+---
+
+## ADR-013: Structured Logging and Persistent Auditing
+
+### Problem
+
+Maintain traceable transaction outcomes and diagnostic
+information.
+
+### Alternatives
+
+- Console print statements
+- Unstructured application logs
+- Structured logging with persistent database auditing
+
+### Decision
+
+Use SLF4J with Logback and dedicated database audit
+and failure tables.
+
+### Rationale
+
+- Supports investigation and troubleshooting.
+- Provides meaningful transaction context.
+- Preserves business outcomes in the database.
+- Meets official logging requirements.
+
+### Trade-offs
+
+Additional logging and database writes may introduce
+performance overhead.
+
+### Status
+
+ACCEPTED - Implementation pending.
+
+---
+
+## ADR-014: Local PostgreSQL Integration Testing
+
+### Problem
+
+Select an isolated environment for database integration
+and concurrency testing.
+
+### Alternatives
+
+- Mock database only
+- In-memory database
+- Testcontainers
+- Dedicated local PostgreSQL test database
+
+### Decision
+
+Use JUnit 5 with a dedicated local PostgreSQL database
+named banking_test_db.
+
+### Rationale
+
+- Docker is currently unavailable.
+- Uses the same database engine as development.
+- Supports actual transaction and locking verification.
+- Prevents test cleanup from modifying development data.
+
+### Trade-offs
+
+Requires dedicated database setup and controlled test-data
+initialization.
+
+### Status
+
+ACCEPTED - Test database setup pending.
+
+---
+
+## ADR-015: External Configuration and Secret Protection
+
+### Problem
+
+Prevent database credentials and confidential configuration
+from being exposed in source code.
+
+### Alternatives
+
+- Hardcoded credentials
+- Committed configuration containing passwords
+- External configuration and environment variables
+
+### Decision
+
+Use environment variables and external configuration.
+
+### Rationale
+
+- Keeps credentials outside source code.
+- Supports multiple environments.
+- Reduces accidental credential exposure.
+
+### Trade-offs
+
+Applications require correct environment configuration
+before execution.
+
+### Status
+
+ACCEPTED - Initial .gitignore created.
+
+---
+
+## ADR-016: Deferred REST API and Frontend
+
+### Problem
+
+Balance optional demonstration features with mandatory
+backend engineering requirements.
+
+### Alternatives
+
+- Build frontend first
+- Develop backend and frontend simultaneously
+- Complete and verify backend before optional enhancements
+
+### Decision
+
+Prioritize mandatory backend functionality.
+
+Consider REST API and frontend development only after
+mandatory correctness, testing, SQL, and performance
+requirements are verified.
+
+### Rationale
+
+The official assignment prioritizes Java design,
+concurrency, SQL, and financial data integrity.
+
+### Trade-offs
+
+A graphical interface will not be available during the
+initial development phases.
+
+### Status
+
+ACCEPTED - Optional enhancements deferred.
+
+---
+
+## ADR-017: Reproducible Performance Benchmarking
+
+### Problem
+
+Compare different worker configurations fairly.
+
+### Decision
+
+Use the same reproducible workload, equivalent starting
+database balances, consistent logging settings, and
+controlled benchmark configuration.
+
+Perform separate runs with 1, 5, 10, and 20 workers,
+processing at least 50,000 requests per run.
+
+### Rationale
+
+Controlled conditions allow meaningful performance
+comparison and bottleneck analysis.
+
+### Trade-offs
+
+Requires isolated benchmark data and careful result
+collection.
+
+Concurrent execution order may produce different business
+rejection counts despite identical starting conditions.
+
+### Status
+
+ACCEPTED - Implementation pending.
+
+---
+
+## 2. Decision Review Policy
+
+- Record new architectural decisions when required.
+- Do not change approved decisions without justification.
+- Document verified compatibility issues and alternatives.
+- Update implementation and verification evidence as
+  development progresses.
+- Never claim that a planned design has been implemented
+  without actual evidence.
+
+## 3. Last Updated
+
+Date: 2026-12-03
+
+Phase: 06 - Repository Initialization

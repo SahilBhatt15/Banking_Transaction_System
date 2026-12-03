@@ -1,0 +1,209 @@
+
+# Requirements Checklist and Traceability Matrix
+
+## 1. Purpose
+
+This document tracks all mandatory requirements of the
+Newgen Multi-Threaded Banking Transaction Processing
+System assignment.
+
+A requirement must not be marked as VERIFIED or COMPLETED
+without appropriate implementation and execution evidence.
+
+## 2. Status Definitions
+
+- NOT_STARTED: Implementation has not begun.
+- IN_PROGRESS: Implementation is ongoing.
+- IMPLEMENTED: Implementation exists but verification is pending.
+- VERIFIED: Required verification has succeeded.
+- COMPLETED: Implementation, verification, and documentation are complete.
+- BLOCKED: An unresolved issue prevents progress.
+
+## 3. Functional Requirements
+
+Reference: Official Assignment PDF, Page 2, Section 3.
+
+| ID | Requirement | Implementation Location | Verification | Evidence | Status |
+|---|---|---|---|---|---|
+| FR-01 | Maintain customer information | TBD | Database integration test | Pending | NOT_STARTED |
+| FR-02 | Maintain accounts, balances and account status | TBD | Database integration test | Pending | NOT_STARTED |
+| FR-03 | Deposit transactions | TBD | Deposit tests | Pending | NOT_STARTED |
+| FR-04 | Withdrawal transactions | TBD | Withdrawal tests | Pending | NOT_STARTED |
+| FR-05 | Account-to-account transfers | TBD | Transfer tests | Pending | NOT_STARTED |
+| FR-06 | Reject invalid accounts | TBD | Invalid account test | Pending | NOT_STARTED |
+| FR-07 | Reject invalid amounts | TBD | Validation tests | Pending | NOT_STARTED |
+| FR-08 | Reject inactive accounts | TBD | Inactive account test | Pending | NOT_STARTED |
+| FR-09 | Reject insufficient balance transactions | TBD | Insufficient balance test | Pending | NOT_STARTED |
+| FR-10 | Prevent duplicate financial processing | TBD | Idempotency tests | Pending | NOT_STARTED |
+| FR-11 | Maintain transaction history | TBD | Database verification | Pending | NOT_STARTED |
+| FR-12 | Record successful, failed and rejected outcomes with traceable reasons | TBD | Audit integration tests | Pending | NOT_STARTED |
+
+## 4. Technical Requirements
+
+Reference: Official Assignment PDF, Pages 2-4,
+Sections 6, 8 and 9.
+
+| ID | Requirement | Implementation Location | Verification | Evidence | Status |
+|---|---|---|---|---|---|
+| TR-01 | Java 17 or higher | Environment | java -version | Temurin 21.0.13.1 | VERIFIED |
+| TR-02 | Maven or Gradle | Environment / pom.xml | Maven version and project build | Maven 3.10.2 verified; build pending | IN_PROGRESS |
+| TR-03 | PostgreSQL or MySQL | PostgreSQL | Database connection and application integration | PostgreSQL 17.12 verified; integration pending | IN_PROGRESS |
+| TR-04 | JDBC or Spring Data JPA | TBD | Repository integration tests | Pending | NOT_STARTED |
+| TR-05 | Bounded worker thread pool | TBD | Executor configuration and tests | Pending | NOT_STARTED |
+| TR-06 | Safe concurrent account operations | TBD | Concurrency integration tests | Pending | NOT_STARTED |
+| TR-07 | Explicit database transaction boundaries | TBD | Transaction and rollback tests | Pending | NOT_STARTED |
+| TR-08 | Safe database locking strategy | TBD | Locking integration tests | Pending | NOT_STARTED |
+| TR-09 | Deterministic transfer lock ordering | TBD | Concurrent transfer tests | Pending | NOT_STARTED |
+| TR-10 | Application-level duplicate detection | TBD | Duplicate transaction tests | Pending | NOT_STARTED |
+| TR-11 | Database uniqueness constraint | TBD | Constraint and duplicate tests | Pending | NOT_STARTED |
+| TR-12 | SLF4J with Logback or Log4j2 | TBD | Logging verification | Pending | NOT_STARTED |
+| TR-13 | Structured transaction logging | TBD | Actual sample logs | Pending | NOT_STARTED |
+| TR-14 | Custom exceptions and error handling | TBD | Exception and validation tests | Pending | NOT_STARTED |
+| TR-15 | JUnit 5 automated testing | TBD | Maven test execution | Pending | NOT_STARTED |
+| TR-16 | Minimum 50,000 simulated transactions | TBD | Benchmark execution | Pending | NOT_STARTED |
+| TR-17 | Benchmark with 1, 5, 10 and 20 workers | TBD | Four comparable benchmark runs | Pending | NOT_STARTED |
+
+## 5. SQL Requirements
+
+Reference: Official Assignment PDF, Page 3, Section 7.
+
+| ID | Requirement | Implementation Location | Verification | Evidence | Status |
+|---|---|---|---|---|---|
+| SQL-01 | Normalized relational database schema | database/schema.sql (planned) | Schema review | Pending | NOT_STARTED |
+| SQL-02 | Primary and foreign keys | database/schema.sql (planned) | Constraint verification | Pending | NOT_STARTED |
+| SQL-03 | CHECK and UNIQUE constraints | database/schema.sql (planned) | Constraint tests | Pending | NOT_STARTED |
+| SQL-04 | Appropriate indexes with justification | database/schema.sql (planned) | Index and query plan analysis | Pending | NOT_STARTED |
+| SQL-05 | Joins, aggregates, grouping, filtering and transactional SQL | TBD | SQL execution | Pending | NOT_STARTED |
+| SQL-06 | Top 10 accounts by transaction volume | database/reports.sql (planned) | Actual report execution | Pending | NOT_STARTED |
+| SQL-07 | Failed transactions grouped by reason | database/reports.sql (planned) | Actual report execution | Pending | NOT_STARTED |
+| SQL-08 | Daily transaction amount by transaction type | database/reports.sql (planned) | Actual report execution | Pending | NOT_STARTED |
+| SQL-09 | Accounts with more than N transactions | database/reports.sql (planned) | Actual report execution | Pending | NOT_STARTED |
+| SQL-10 | Complete transaction history for a customer | database/reports.sql (planned) | Actual report execution | Pending | NOT_STARTED |
+| SQL-11 | Analyze at least three important queries using EXPLAIN or EXPLAIN ANALYZE | TBD | Actual execution plans | Pending | NOT_STARTED |
+
+## 6. Mandatory Concurrency Scenario
+
+Reference: Official Assignment PDF, Page 3, Section 6.1.
+
+Initial account balance: INR 10,000.
+
+Concurrent requests:
+
+- Thread A: Withdrawal of INR 7,000.
+- Thread B: Withdrawal of INR 5,000.
+
+Expected results under normal processing:
+
+- Exactly one successful withdrawal.
+- Exactly one rejected withdrawal.
+- Final balance of INR 3,000 or INR 5,000.
+- No negative balance.
+- Both outcomes remain traceable.
+
+Verification method:
+
+Repeatable JUnit integration test using PostgreSQL.
+
+Status: NOT_STARTED
+
+Actual evidence: Pending.
+
+## 7. Mandatory Performance Testing
+
+Reference: Official Assignment PDF, Page 3, Section 8.
+
+| Workers | Minimum Transactions | Execution Time | Successful | Failed | Rejected | TPS | Status |
+|---|---|---|---|---|---|---|---|
+| 1 | 50,000 | Pending | Pending | Pending | Pending | Pending | NOT_STARTED |
+| 5 | 50,000 | Pending | Pending | Pending | Pending | Pending | NOT_STARTED |
+| 10 | 50,000 | Pending | Pending | Pending | Pending | Pending | NOT_STARTED |
+| 20 | 50,000 | Pending | Pending | Pending | Pending | Pending | NOT_STARTED |
+
+Additional required analysis:
+
+- Database bottlenecks.
+- Connection pool limitations.
+- Lock contention.
+- Throughput comparison.
+- Reasons for diminishing performance improvements.
+- Financial correctness after each benchmark.
+
+All measurements must come from actual execution.
+
+## 8. Mandatory Deliverables
+
+Reference: Official Assignment PDF, Page 4, Section 10.
+
+| ID | Deliverable | Evidence / Location | Status |
+|---|---|---|---|
+| D-01 | Complete version-controlled source code | Local Git repository initialized | IN_PROGRESS |
+| D-02 | README with setup and execution instructions | README.md created | IN_PROGRESS |
+| D-03 | Database DDL | Pending | NOT_STARTED |
+| D-04 | Synthetic seed data | Pending | NOT_STARTED |
+| D-05 | Reporting SQL | Pending | NOT_STARTED |
+| D-06 | Architecture diagram | Pending | NOT_STARTED |
+| D-07 | ER diagram | Pending | NOT_STARTED |
+| D-08 | Unit and concurrency integration tests | Pending | NOT_STARTED |
+| D-09 | Genuine structured sample logs | Pending | NOT_STARTED |
+| D-10 | Actual performance test results | Pending | NOT_STARTED |
+| D-11 | Performance analysis | Pending | NOT_STARTED |
+| D-12 | Technical design note | Pending | NOT_STARTED |
+
+## 9. Official Acceptance Criteria
+
+Reference: Official Assignment PDF, Page 5, Section 13.
+
+| ID | Acceptance Criterion | Status |
+|---|---|---|
+| AC-01 | No balance corruption under concurrent execution | NOT_STARTED |
+| AC-02 | No successful withdrawal creates a negative balance | NOT_STARTED |
+| AC-03 | Duplicate transaction IDs cause no duplicate financial impact | NOT_STARTED |
+| AC-04 | Failures have consistent statuses, reasons and traceable logs | NOT_STARTED |
+| AC-05 | Project can be configured and demonstrated using the README | NOT_STARTED |
+
+## 10. Optional Enhancements
+
+| Feature | Status |
+|---|---|
+| Spring Boot REST API | DEFERRED |
+| Frontend dashboard | DEFERRED |
+| Docker / Docker Compose | DEFERRED |
+| Testcontainers | DEFERRED |
+| Swagger / OpenAPI | DEFERRED |
+| Micrometer metrics | DEFERRED |
+
+Optional features must not delay mandatory requirements.
+
+A dedicated local PostgreSQL test database will be used
+instead of Testcontainers.
+
+## 11. Evaluation Criteria
+
+| Evaluation Area | Weight |
+|---|---|
+| Java design and code quality | 20% |
+| Concurrency and thread safety | 20% |
+| SQL and database design | 20% |
+| Transaction and data integrity | 15% |
+| Logging and exception handling | 10% |
+| Automated testing | 10% |
+| Documentation | 5% |
+| Total | 100% |
+
+## 12. Verification Policy
+
+- Never fabricate test results, logs or performance metrics.
+- Record actual implementation paths as files are created.
+- Record actual evidence after successful verification.
+- Keep unresolved requirements visible.
+- Complete all mandatory requirements before final submission.
+- Review this checklist after each significant development milestone.
+
+## 13. Last Updated
+
+Date: 2026-12-03
+
+Phase: 06 - Repository Initialization
+
+Current status: Initial requirement tracking established.
+Application implementation and testing are pending.

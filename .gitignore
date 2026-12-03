@@ -1,0 +1,42 @@
+
+# Maven build output
+target/
+*.class
+
+# IDE configuration
+.vscode/
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+application-local.yml
+application-local.properties
+application-secrets.yml
+application-secrets.properties
+secrets/
+
+# Runtime logs
+logs/
+*.log
+!samples/logs/**/*.log
+
+# Temporary files
+*.tmp
+*.swp
+*.bak
+temp/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# JVM crash reports
+hs_err_pid*
+replay_pid*
