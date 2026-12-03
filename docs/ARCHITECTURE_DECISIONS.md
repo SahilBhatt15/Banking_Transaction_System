@@ -866,3 +866,139 @@ without requiring Maven or an IDE.
 
 Status:
 Executable JAR generation and runtime verified.
+---
+
+## Phase 09 - Data Model and Repository Architecture Decisions
+
+### Decision: Immutable Data Models
+
+- Use private final fields.
+- Use constructor-based initialization.
+- Provide getter methods without setters.
+
+Reason:
+Reduce accidental object modification and shared mutable
+state in multi-threaded execution.
+
+Immutable models alone do not guarantee database
+transaction correctness.
+
+### Decision: Type-Safe Enums
+
+Implemented enums:
+- AccountStatus
+- TransactionType
+- TransactionStatus
+- TransactionChannel
+- ErrorCategory
+
+Reason:
+Represent valid application states using standardized
+constants and reduce invalid value handling errors.
+
+### Decision: Monetary Precision
+
+- Java monetary type: BigDecimal
+- PostgreSQL monetary type: NUMERIC(19,2)
+
+Reason:
+Prevent floating-point precision errors during
+financial calculations.
+
+Repository monetary precision mapping has been verified.
+
+### Decision: Date and Time Representation
+
+Use OffsetDateTime for PostgreSQL TIMESTAMPTZ columns.
+
+Reason:
+Represent timestamps with UTC offset information
+and support reliable transaction auditing.
+
+### Decision: Separate Request, Persistence and Result Models
+
+- TransactionRequest represents incoming raw data.
+- Transaction represents persisted database records.
+- TransactionResult represents the processing outcome.
+
+Reason:
+Separate request validation, database persistence
+and transaction processing responsibilities.
+
+### Decision: Preserve Raw Transaction Input
+
+Incoming transaction fields are represented using String.
+Validated monetary amounts use BigDecimal.
+
+Reason:
+Allow invalid requests to be identified and their
+rejection reasons to be recorded.
+
+### Decision: Explicit Database Mapping
+
+Use Spring JdbcTemplate with dedicated RowMapper objects.
+
+Reason:
+Maintain direct control over SQL execution and
+database-to-Java object conversion.
+
+### Decision: Parameterized SQL Queries
+
+Use SQL placeholders and bind parameters through JdbcTemplate.
+
+Reason:
+Prevent SQL injection through input values and avoid
+unsafe SQL string concatenation.
+
+### Decision: Optional-Based Single Record Retrieval
+
+Repository methods return Optional for records that
+may not exist.
+
+Reason:
+Represent missing records explicitly and reduce
+unexpected null reference errors.
+
+### Decision: Separate Read and Transactional Write Operations
+
+Read-only repositories are implemented and verified.
+
+Upcoming operations:
+- Transactional account balance updates.
+- Pessimistic row-level locking.
+- Transaction record insertion and status updates.
+- Audit and failure record insertion.
+
+Reason:
+Keep database access separate from business logic
+and transaction management responsibilities.
+
+### Decision: Real PostgreSQL Repository Testing
+
+- Use the test Spring profile.
+- Use banking_test_db and banking_test_user.
+- Verify database identity before inserting test fixtures.
+- Use @Transactional for automatic test rollback.
+
+Reason:
+Verify actual SQL execution, PostgreSQL data types,
+constraints and database mapping.
+
+### Verification Evidence
+
+- Java source files compiled: 19
+- Repository classes: 5
+- Test classes: 6
+- Automated tests passed: 32/32
+- Failures: 0
+- Errors: 0
+- Automatic test rollback: Verified
+- Development database baseline: Unchanged
+
+### Important Limitation
+
+Repository retrieval correctness has been verified.
+
+Financial transaction atomicity, application-level
+idempotency and concurrency safety require separate
+implementation and verification.

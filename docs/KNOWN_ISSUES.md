@@ -347,3 +347,94 @@ None reported.
 
 The Java application foundation, PostgreSQL connectivity,
 JUnit tests and executable JAR have been verified.
+---
+
+## Phase 09 - Data Models and Repository Issues
+
+### Issue 01 - FailedTransaction Compilation Error
+
+Status: RESOLVED
+
+Error:
+Cannot access com.banking.transaction.model.FailedTransaction.
+Source file does not contain the expected class.
+Six compilation errors were reported.
+
+Cause:
+FailedTransaction.java was not saved before running Maven.
+
+Resolution:
+Saved the Java source file using Ctrl + S.
+Executed mvn compile again.
+
+Verification:
+- Java source files compiled: 19
+- Compilation duration: 2.428 seconds
+- Maven result: BUILD SUCCESS
+
+Prevention:
+Save all modified source files before executing
+Maven compilation or testing commands.
+
+### Issue 02 - Mockito Dynamic Agent Loading Warning
+
+Status: OPEN - NON-BLOCKING
+
+Description:
+Mockito continues to display dynamic Java agent
+loading warnings during automated testing.
+
+Current impact:
+No test failures caused by these warnings.
+
+Verification:
+All 32 automated tests passed on Java 21.
+
+### Current Repository Limitations
+
+- Repository classes currently support read operations only.
+- Account balance updates are not implemented.
+- Transaction insertion and status updates are pending.
+- Audit and failure record insertion are pending.
+- Pessimistic row-level locking is not implemented.
+- Application-level idempotency is not implemented.
+
+These are planned implementation tasks, not defects
+in the existing repository retrieval functionality.
+
+### Testing Limitations
+
+- Repository tests use synthetic test fixtures.
+- Actual financial transaction processing is not yet tested.
+- Concurrent withdrawal correctness remains unverified.
+- Transaction atomicity and deadlock prevention
+  remain unverified.
+
+### Verified Regression Results
+
+- Total tests: 32
+- Passed: 32
+- Failures: 0
+- Errors: 0
+- Skipped: 0
+- Regression build duration: 5.514 seconds
+- Maven result: BUILD SUCCESS
+
+### Verified Database Safety
+
+- Automatic test fixture rollback: Passed
+- All five test database tables: Empty
+- Development database customers: 4
+- Development database accounts: 5
+- Development database total balance: INR 55000.00
+- Development transaction, audit and failure counts: 0
+
+### Current Blocking Issues
+
+None reported.
+
+### Next Implementation Phase
+
+Phase 10 - Core Transaction Processing
+
+Financial correctness must remain the highest priority.
