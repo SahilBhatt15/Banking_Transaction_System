@@ -231,3 +231,113 @@ been implemented.
 This project is an educational technical assignment using
 synthetic data. It is not intended for real-world banking
 deployment.
+---
+
+## Phase 07 - Database Development Checkpoint
+
+### Database Environment
+
+- Database engine: PostgreSQL 17.12
+- Database management tool: pgAdmin 4
+- Host: localhost
+- Port: 5432
+
+### Database Configuration
+
+| Environment | Database | Username |
+|---|---|---|
+| Development | banking_db | banking_user |
+| Testing | banking_test_db | banking_test_user |
+
+Database passwords must never be committed to Git.
+
+### Database Tables
+
+1. customers
+2. accounts
+3. transactions
+4. transaction_audit
+5. failed_transactions
+
+### Database Design
+
+- Relational database with normalized tables.
+- Primary keys use BIGINT identity columns.
+- Monetary values use NUMERIC(19,2).
+- Negative account balances are prohibited.
+- External transaction IDs have a uniqueness constraint.
+- Foreign keys maintain referential integrity.
+- Successful transactions must satisfy type-specific constraints.
+- Explicit indexes support transaction processing and reporting.
+- Timestamps use TIMESTAMPTZ.
+
+### Verified Schema Information
+
+- Total tables: 5
+- Primary keys: 5
+- Foreign keys: 5
+- Unique constraints: 3
+- CHECK entries: 36, including NOT NULL checks
+- Total indexes: 16
+
+### Development Seed Data
+
+| Account Number | Balance | Status |
+|---|---:|---|
+| ACC1001 | 10000.00 | ACTIVE |
+| ACC1002 | 5000.00 | ACTIVE |
+| ACC1003 | 25000.00 | ACTIVE |
+| ACC1004 | 0.00 | ACTIVE |
+| ACC1005 | 15000.00 | INACTIVE |
+
+- Total customers: 4
+- Total accounts: 5
+- Total initial balance: INR 55000.00
+- Active accounts: 4
+- Inactive accounts: 1
+- Initial transactions: 0
+
+### Database Security
+
+- Separate development and testing users.
+- Both application users are non-superusers.
+- Development user has restricted table permissions.
+- Development user cannot delete table records.
+- Test user can insert, update and delete test records.
+- Cross-database connection permissions are denied.
+- Both database connections have been verified.
+
+### Testing Database
+
+- Uses the same schema as the development database.
+- All five tables are initially empty.
+- Automated tests will create their own test fixtures.
+- Development seed data must not be inserted into the test database.
+- Test cleanup must verify the target database before deleting records.
+
+### Database Artifacts
+
+- database/schema.sql
+- database/seed.sql
+- database/permissions.sql
+- docs/ER_DIAGRAM.png
+
+### Verification Completed
+
+- Table creation verified.
+- Constraints and indexes verified in development database.
+- Negative balance prevention verified.
+- Duplicate transaction ID prevention verified.
+- Foreign key enforcement verified.
+- Development seed data verified.
+- Development and testing connectivity verified.
+- Table permissions verified.
+- Cross-database isolation verified.
+- Empty test database verified.
+
+### Remaining Work
+
+- Reusable permissions script execution has not yet been tested.
+- Complete persistent documentation updates.
+- Commit database development artifacts to Git.
+- Proceed to Phase 08: Java Project Foundation.

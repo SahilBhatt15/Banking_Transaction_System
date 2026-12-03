@@ -148,3 +148,72 @@ Date: 2026-12-03
 Phase: 06 - Repository Initialization
 
 Current status: No active development blockers.
+---
+
+## Phase 07 - Database Development Issues and Limitations
+
+### Current Database Status
+
+- Development database setup: Verified
+- Testing database setup: Verified
+- Database connectivity: Verified
+- Database constraints: Verified
+- Database isolation: Verified
+- No known blocking database errors reported.
+
+### Pending Verification
+
+#### Reusable Permissions Script
+
+- File: database/permissions.sql
+- Status: Execution verification pending.
+- Permissions were manually configured and verified.
+- The reusable script must also be tested.
+
+#### Java Database Connectivity
+
+- Status: Pending
+- JDBC connectivity and connection pooling will be
+  implemented during Java project development.
+
+#### Transaction Concurrency
+
+- Status: Pending
+- Row-level locking has not yet been implemented.
+- Concurrent withdrawal correctness has not yet been tested.
+- Deadlock prevention must be verified.
+
+#### Application-Level Idempotency
+
+- Status: Pending
+- Database uniqueness constraint is implemented.
+- Duplicate request handling must be implemented in Java.
+
+#### Database Performance
+
+- Status: Pending
+- Database indexes have been created.
+- Index effectiveness has not yet been benchmarked.
+- EXPLAIN ANALYZE verification is pending.
+
+#### Automated Test Fixtures
+
+- Status: Pending
+- Test database is configured and initially empty.
+- Automated fixture creation and cleanup must be implemented.
+- Cleanup must verify the target database before deleting data.
+
+### Security Precautions
+
+- Never commit database passwords to Git.
+- Never use the postgres administrator account in the application.
+- Never execute automated cleanup against banking_db.
+- Never load development seed data into banking_test_db.
+
+### Deferred Items
+
+- Docker-based database setup.
+- Testcontainers integration.
+- Optional REST API and frontend.
+
+These items must not delay mandatory assignment requirements.

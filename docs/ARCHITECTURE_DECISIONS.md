@@ -660,3 +660,102 @@ ACCEPTED - Implementation pending.
 Date: 2026-12-03
 
 Phase: 06 - Repository Initialization
+
+---
+
+## Phase 07 - Database Architecture Decision Updates
+
+### Decision: Normalized Relational Database
+
+- Selected database: PostgreSQL 17.12
+- Five related tables are used.
+- Primary keys and foreign keys maintain data integrity.
+- Customer, account, transaction, audit and failure data
+  are stored separately.
+
+Reason:
+Reduce data duplication and maintain consistent relationships.
+
+### Decision: Monetary Data Precision
+
+- Database type: NUMERIC(19,2)
+- Java type: BigDecimal
+- Negative account balances are prohibited.
+- Non-finite numeric values are prohibited.
+
+Reason:
+Avoid floating-point precision errors in financial calculations.
+
+### Decision: Database-Level Idempotency
+
+- External transaction IDs have a UNIQUE constraint.
+- Internal transaction records use BIGINT identity keys.
+- Application-level idempotency handling will be implemented later.
+
+Reason:
+Prevent duplicate processing of the same transaction request.
+
+### Decision: Database Indexing
+
+- Total indexes: 16
+- Constraint-generated indexes: 8
+- Explicitly created indexes: 8
+
+Reason:
+Improve lookup performance, transaction history retrieval
+and analytical reporting.
+
+Index effectiveness will be evaluated using EXPLAIN ANALYZE.
+
+### Decision: Separate Development and Testing Environments
+
+Development:
+- Database: banking_db
+- User: banking_user
+- Contains sample customers and accounts.
+
+Testing:
+- Database: banking_test_db
+- User: banking_test_user
+- Initially empty.
+- Test fixtures will be created programmatically.
+
+Reason:
+Protect development data and ensure repeatable testing.
+
+### Decision: Least Privilege
+
+- Application users are non-superusers.
+- Development user has restricted table permissions.
+- Test user has CRUD permissions for test fixture management.
+- Cross-database connection permissions are denied.
+- Database passwords must never be committed to Git.
+
+Reason:
+Reduce accidental data modification and unauthorized access.
+
+### Decision: Database Setup Reproducibility
+
+Database setup artifacts:
+
+- database/schema.sql
+- database/seed.sql
+- database/permissions.sql
+- docs/ER_DIAGRAM.png
+
+Reason:
+Make the database environment reproducible on another machine.
+
+### Decision: Transaction Concurrency Strategy
+
+Planned implementation:
+
+- PostgreSQL READ COMMITTED isolation.
+- Pessimistic row-level locking using SELECT FOR UPDATE.
+- Deterministic ascending account ID locking for transfers.
+- Explicit transaction commit and rollback.
+- Success reported only after successful database commit.
+
+Status:
+Design finalized. Java implementation and concurrency
+verification are pending.
