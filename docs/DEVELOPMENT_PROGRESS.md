@@ -1043,3 +1043,107 @@ ExecutorProcessingIntegrationTest (1, test database):
   banking_benchmark_user (requires postgres admin).
 - CORE-05.2: transaction simulator (seeded, reproducible workload).
 - CORE-05.3: benchmark runner (1/5/10/20 workers, 50,000+ requests).
+
+---
+
+## Phase 11 - Benchmark Database Setup Verification (ADR-022)
+
+Date: 2026-12-04
+
+The developer created the database as postgres:
+
+- banking_benchmark_user
+- banking_benchmark_db
+- schema.sql applied
+- permissions.sql applied
+
+The first permissions.sql run did not take effect. A verification
+check found no table privileges, and banking_test_user could still
+connect. The developer re-ran the script with
+`psql -d banking_benchmark_db -f database/permissions.sql`.
+
+### Verified Results
+
+| Check | Result |
+|---|---|
+| Identity | banking_benchmark_db / banking_benchmark_user |
+| Superuser | false |
+| Tables / indexes | 5 / 16 |
+| Initial rows (all five tables) | 0 |
+| SELECT, INSERT, UPDATE, DELETE, TRUNCATE | Granted |
+| Sequence USAGE | Granted |
+| Benchmark user -> banking_db | Denied (no CONNECT privilege) |
+| Benchmark user -> banking_test_db | Denied (no CONNECT privilege) |
+| Test user -> banking_benchmark_db | Denied (no CONNECT privilege) |
+| Spring profile `benchmark` startup | BankingBenchmarkPool connected to banking_benchmark_db as banking_benchmark_user |
+
+Passwords were supplied only through environment variables and were
+never printed.
+
+---
+
+## Phase 11 - CORE-05.2 Transaction Simulator
+
+Date: 2026-12-04
+
+### Implemented (package simulator)
+
+- WorkloadConfig (record): seed, request count, deposit, withdrawal
+  and transfer weights, invalid, duplicate and unknown-account rates,
+  and the amount range. Validated on construction.
+  - defaults(): 30/30/40 mix, 2% invalid, 2% duplicate, 1% unknown
+    account, amounts 1.00 to 5000.00.
+- TransactionSimulator: pure, deterministic generator. It uses one
+  java.util.Random created from the seed, with no database access and
+  no shared state. The same config, accounts and ID prefix always give
+  the same requests.
+  - Invalid variants: negative, zero, three-decimal and non-numeric
+    amounts; unknown type; unknown channel; same-account transfer;
+    missing account; missing transaction ID.
+  - Duplicates repeat an earlier valid request exactly (same ID and
+    details).
+- RequestKind and SimulatedWorkload record what each request was
+  generated to exercise, with per-kind counts.
+
+### Tests Added
+
+TransactionSimulatorTest (8, no database):
+- Same seed gives identical requests; different seeds give different
+  requests.
+- 50,000 requests: IDs are unique except for DUPLICATE kinds.
+- Every INVALID request is rejected by the real validator, and every
+  other request passes it (20,000 checked).
+- Mix within tolerance: invalid 2%, duplicate 2%, 30/30/40 split.
+- Amounts within range with exactly 2 decimals; weight edge case;
+  configuration validation.
+
+SimulatedWorkloadIntegrationTest (1, test database):
+- 1,500 simulated requests through 8 workers. Accounts: 8 in total,
+  2 of them inactive.
+- Money conservation: final total = initial + successful deposits -
+  successful withdrawals.
+- No negative balances, inactive accounts unchanged, and no
+  PROCESSING rows left behind.
+- Observed outcome mix in one run (log event counts):
+  - 940 SUCCESS
+  - 35 INSUFFICIENT_BALANCE
+  - 433 ACCOUNT_INACTIVE
+  - 29 ACCOUNT_NOT_FOUND
+  - 42 REJECTED log lines (validation rejections plus in-progress
+    duplicate rejections)
+  - 53 DUPLICATE_TRANSACTION events
+- The ACCOUNT_INACTIVE count is high by design: 2 of 8 accounts are
+  inactive, and transfers involve two accounts.
+
+### Verified Results
+
+- mvn test: 204 tests, 0 failures, 0 errors, 0 skipped.
+- Build duration: 11.308 seconds. BUILD SUCCESS.
+- All five test database tables: 0 rows after the run.
+
+### Next Milestone
+
+CORE-05.3 - Benchmark runner against banking_benchmark_db:
+- Reset before each run.
+- 50,000+ requests with 1, 5, 10 and 20 workers.
+- Record total time, TPS and status counts.
