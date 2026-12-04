@@ -477,3 +477,23 @@ and verified during the upcoming phases.
 - Total tests: 100, Passed: 100, Failures: 0, Errors: 0
 - Maven result: BUILD SUCCESS
 - Test database tables empty after testing: Verified
+
+---
+
+## Phase 10 - Progress Update (2026-12-04, after CORE-04.3)
+
+- [x] Idempotent transaction ID claim (CORE-04.1).
+- [x] Deposit processing with row locking (CORE-04.2).
+- [x] Withdrawal processing with insufficient balance protection
+      (CORE-04.3).
+- [x] Inactive account protection for deposits and withdrawals.
+- [x] Explicit TransactionTemplate boundaries and rollback.
+- [x] Failure and audit persistence after rollback.
+- [x] Mandatory concurrent withdrawal test (10000 / 7000 / 5000),
+      repeated 20 times, with a lock mutation check.
+- [ ] Transfer processing with ascending account ID lock order.
+- [ ] Rejection persistence for invalid requests (CORE-04.5).
+- [ ] Bounded ThreadPoolExecutor and simulator.
+- [ ] SQL reports, EXPLAIN ANALYZE, benchmarks, final docs.
+
+Verified regression: 161 tests passed, 0 failures.

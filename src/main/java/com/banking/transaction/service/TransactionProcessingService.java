@@ -4,6 +4,7 @@ import com.banking.transaction.exception.AccountInactiveException;
 import com.banking.transaction.exception.AccountNotFoundException;
 import com.banking.transaction.exception.BalanceLimitExceededException;
 import com.banking.transaction.exception.BankingException;
+import com.banking.transaction.exception.InsufficientBalanceException;
 import com.banking.transaction.model.Account;
 import com.banking.transaction.model.AccountStatus;
 import com.banking.transaction.model.ErrorCategory;
@@ -90,9 +91,9 @@ public class TransactionProcessingService {
         Objects.requireNonNull(transaction, "transaction");
         long startNanos = System.nanoTime();
 
-        if (transaction.getTransactionType() != TransactionType.DEPOSIT) {
+        if (transaction.getTransactionType() == TransactionType.TRANSFER) {
             // Checked before claiming so that no PROCESSING row is left
-            // behind. Removed when CORE-04.3 and CORE-04.4 are implemented.
+            // behind. Removed when CORE-04.4 is implemented.
             throw new UnsupportedOperationException(
                     transaction.getTransactionType()
                             + " processing is not implemented yet");
@@ -107,8 +108,16 @@ public class TransactionProcessingService {
         long internalId = claim.getInternalId();
 
         try {
-            financialTransactionTemplate.executeWithoutResult(status ->
-                    executeDeposit(internalId, transaction, startNanos));
+            financialTransactionTemplate.executeWithoutResult(status -> {
+                switch (transaction.getTransactionType()) {
+                    case DEPOSIT -> executeDeposit(
+                            internalId, transaction, startNanos);
+                    case WITHDRAWAL -> executeWithdrawal(
+                            internalId, transaction, startNanos);
+                    case TRANSFER -> throw new IllegalStateException(
+                            "TRANSFER must be rejected before claiming");
+                }
+            });
 
         } catch (BankingException exception) {
             return recordFailure(internalId, transaction,
@@ -177,6 +186,43 @@ public class TransactionProcessingService {
                 threadName(), TransactionStatus.SUCCESS.name(),
                 elapsedMs(startNanos),
                 "Deposit completed; new balance recorded");
+    }
+
+    /**
+     * Runs inside the financial transaction. The balance check uses the
+     * locked row, so concurrent withdrawals are serialized and the
+     * balance can never go negative.
+     */
+    private void executeWithdrawal(long internalId,
+                                   ValidatedTransaction transaction,
+                                   long startNanos) {
+
+        String accountNumber = transaction.getSourceAccountNumber();
+        Account account = lockActiveAccount(accountNumber);
+
+        if (account.getBalance().compareTo(transaction.getAmount()) < 0) {
+            throw new InsufficientBalanceException(accountNumber,
+                    account.getBalance(), transaction.getAmount());
+        }
+
+        BigDecimal newBalance =
+                account.getBalance().subtract(transaction.getAmount());
+
+        requireOneRow(accountRepository.updateBalance(
+                account.getAccountId(), newBalance), "account balance");
+
+        requireOneRow(transactionRepository.updateValidatedDetails(
+                internalId, transaction, account.getAccountId(), null),
+                "transaction details");
+
+        requireOneRow(transactionRepository.updateFinalStatus(
+                internalId, TransactionStatus.SUCCESS),
+                "transaction status");
+
+        auditRepository.insertAudit(internalId, EVENT_COMPLETED,
+                threadName(), TransactionStatus.SUCCESS.name(),
+                elapsedMs(startNanos),
+                "Withdrawal completed; new balance recorded");
     }
 
     /**

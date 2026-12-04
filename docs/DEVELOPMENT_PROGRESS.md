@@ -793,3 +793,68 @@ TRANSACTION_INTERNAL_ERROR, FAILURE_RECORDING_ERROR.
 
 CORE-04.3 - Withdrawal processing, including the mandatory
 10000 / 7000 / 5000 concurrent withdrawal test.
+
+---
+
+## Phase 10 - CORE-04.3 Withdrawal Processing
+
+Date: 2026-12-04
+
+### Implemented
+
+- TransactionProcessingService now dispatches DEPOSIT and WITHDRAWAL
+  inside the financial transaction.
+- executeWithdrawal does the following:
+  - Locks the source account with SELECT FOR UPDATE.
+  - Checks ACTIVE status after locking.
+  - Fails with INSUFFICIENT_BALANCE when balance < amount.
+  - Debits the balance and stores the validated details.
+  - Marks the row SUCCESS and writes the audit row.
+- Insufficient balance is FAILED / INSUFFICIENT_BALANCE (ADR-018).
+- TRANSFER is still rejected before the claim until CORE-04.4.
+
+### Test Refactoring
+
+- Added ProcessingIntegrationTestSupport, an abstract base for the
+  committed-data processing tests. It provides guarded fixtures,
+  foreign-key-ordered cleanup, a latch-based concurrent runner and
+  shared assertions.
+- DepositProcessingTest now extends it. Its assertions are
+  unchanged, except that the unsupported-type test now uses TRANSFER.
+
+### Tests Added - WithdrawalProcessingTest (33)
+
+- Success, entire-balance withdrawal, insufficient balance by 0.01,
+  inactive account, account not found, and duplicate replays.
+- Mandatory assignment scenario, repeated 20 times:
+  - Balance 10000, concurrent withdrawals of 7000 and 5000.
+  - Exactly one succeeds; the other is FAILED /
+    INSUFFICIENT_BALANCE.
+  - The final balance matches the winner (3000 or 5000).
+  - Observed in a separate run: 7000 won 5 times and 5000 won
+    15 times, so both orderings were exercised.
+- High contention, repeated 3 times: ten withdrawals of 300 from
+  1000 leave exactly 3 successes and a final balance of 100.
+- Mixed concurrent deposits and withdrawals, repeated 3 times:
+  balance conservation verified.
+
+### Lock Mutation Check
+
+- FOR UPDATE was temporarily removed, and the mandatory scenario
+  was run.
+- Result: 20/20 runs failed with "Exactly one must succeed -
+  expected 1 but was 2". Both withdrawals succeeded on a balance
+  of 10000.
+- The file was restored with git checkout.
+
+### Verified Results
+
+- mvn test: 161 tests, 0 failures, 0 errors, 0 skipped.
+- Build duration: 7.489 seconds. BUILD SUCCESS.
+- All five test database tables: 0 rows after the run.
+- Development database: not accessed.
+
+### Next Milestone
+
+CORE-04.4 - Transfer processing with ascending account ID lock
+ordering and a deadlock test.
