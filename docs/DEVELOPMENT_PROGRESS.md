@@ -1511,3 +1511,54 @@ start time and the write time are the same.
 
 Not re-benchmarked: the change only replaces one timestamp function
 with another in three UPDATE or INSERT statements.
+
+---
+
+## Phase 16 - Clean-Clone Setup Verification (AC-05)
+
+Date: 2026-12-04
+
+Purpose: confirm that the project can be set up and tested by
+following README.md, with nothing missing from version control.
+
+### Steps and Results
+
+1. Fresh clone of commit 04953ce into a temporary folder.
+   - mvn test against the existing test database: 233 tests,
+     0 failures, 0 skipped.
+2. banking_test_db recreated with README step 2, using the cloned
+   database/ files. A guarded psql script, run by the developer as
+   postgres:
+   - It first confirmed that it was connected to banking_test_db and
+     that all five tables had 0 rows; otherwise it would stop without
+     dropping anything.
+   - The first attempt was blocked because two pgAdmin sessions were
+     connected. The developer disconnected them; nothing had been
+     dropped.
+   - DROP DATABASE, then CREATE DATABASE.
+   - schema.sql created 5 tables and 10 indexes, including both
+     requested-account partial indexes, then COMMIT.
+   - permissions.sql reported "Test database permissions configured."
+3. Permission checks on the new database:
+   - banking_benchmark_user: "permission denied for database
+     banking_test_db".
+   - banking_test_user: INSERT and DELETE allowed, TRUNCATE not
+     allowed, not a superuser.
+4. mvn test from the fresh clone against the new database:
+   - 233 tests, 0 failures, 0 errors, 0 skipped.
+   - Build duration: 15.983 seconds. BUILD SUCCESS.
+   - All five tables had 0 rows after the run.
+
+### Not Covered
+
+- README step 1 (CREATE ROLE and \password) was not re-executed,
+  because the three roles already exist.
+- banking_db and banking_benchmark_db were not recreated.
+
+### Outcome
+
+AC-05 (setup and demonstration from the README) is supported by:
+- a clean-clone build;
+- a schema created from scratch by the README steps;
+- the README quick demonstration command, executed as written in
+  Phase 13.
