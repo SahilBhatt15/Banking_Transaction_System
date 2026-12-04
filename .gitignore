@@ -22,7 +22,9 @@ application-secrets.properties
 secrets/
 
 # Runtime logs
-logs/
+# Anchored to the root: an unanchored "logs/" would also ignore
+# samples/logs/, and Git cannot re-include files in an ignored folder.
+/logs/
 *.log
 !samples/logs/**/*.log
 

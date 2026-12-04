@@ -527,3 +527,95 @@ Verified regression: 178 tests passed, 0 failures.
 - [ ] README, DESIGN_NOTE.md, architecture diagram, sample logs.
 
 Verified regression: 186 tests passed, 0 failures.
+
+---
+
+## Phase 13 - Final Traceability (2026-12-04)
+
+This section supersedes the status columns of the original tables
+above. Those tables are kept unchanged for history. Every VERIFIED
+item has execution evidence:
+- tests: mvn test, final regression (count recorded in
+  DEVELOPMENT_PROGRESS.md, Phase 13);
+- or measured output in benchmark-results/.
+
+### Functional Requirements
+
+| ID | Status | Evidence |
+|---|---|---|
+| FR-01 Customers | VERIFIED | schema.sql; CustomerRepositoryTest |
+| FR-02 Accounts, balances, status | VERIFIED | schema.sql (CHECK balance >= 0, status); AccountRepositoryTest, AccountRepositoryWriteTest |
+| FR-03 Deposit | VERIFIED | DepositProcessingTest |
+| FR-04 Withdrawal | VERIFIED | WithdrawalProcessingTest |
+| FR-05 Transfer | VERIFIED | TransferProcessingTest, TransferAtomicityTest |
+| FR-06 Reject invalid accounts | VERIFIED | INVALID_ACCOUNT (REJECTED) and ACCOUNT_NOT_FOUND (FAILED): TransactionRequestValidatorTest, processing tests |
+| FR-07 Reject invalid amounts | VERIFIED | TransactionRequestValidatorTest, RejectionProcessingTest |
+| FR-08 Reject inactive accounts | VERIFIED | ACCOUNT_INACTIVE in deposit, withdrawal and transfer tests |
+| FR-09 Reject insufficient balance | VERIFIED | WithdrawalProcessingTest, TransferProcessingTest |
+| FR-10 Prevent duplicate processing | VERIFIED | TransactionClaimServiceTest; concurrent duplicate tests; 983 duplicates per benchmark run with money conserved |
+| FR-11 Transaction history | VERIFIED | transactions table; Report 5 (ReportQueriesIntegrationTest) |
+| FR-12 Outcomes with traceable reasons | VERIFIED | failed_transactions and transaction_audit rows for every FAILED and REJECTED outcome; RejectionProcessingTest |
+
+### Technical Requirements
+
+| ID | Status | Evidence |
+|---|---|---|
+| TR-01 Java 17+ | VERIFIED | Java 21 |
+| TR-02 Maven | VERIFIED | mvn test, BUILD SUCCESS |
+| TR-03 PostgreSQL | VERIFIED | PostgreSQL 17.12 |
+| TR-04 JDBC | VERIFIED | Spring JdbcTemplate repositories |
+| TR-05 Bounded worker pool | VERIFIED | TransactionExecutor; TransactionExecutorTest |
+| TR-06 Safe concurrent account operations | VERIFIED | Mandatory scenario 20/20; concurrent deposit, withdrawal and transfer tests; mutation checks (DESIGN_NOTE.md, section 3) |
+| TR-07 Explicit transaction boundaries | VERIFIED | TransactionTemplate T1, T2, T3 (DESIGN_NOTE.md, section 2); TransferAtomicityTest |
+| TR-08 Locking strategy | VERIFIED | SELECT FOR UPDATE; prevention of lost updates, dirty outcomes and negative balances documented in DESIGN_NOTE.md, section 3 |
+| TR-09 Deterministic transfer lock order | VERIFIED | Ascending account_id; opposite-direction transfer test; the source-first mutation caused deadlocks |
+| TR-10 Application-level duplicate detection | VERIFIED | TransactionClaimService |
+| TR-11 Database uniqueness constraint | VERIFIED | uq_transaction_id |
+| TR-12 SLF4J with Logback | VERIFIED | All logging through SLF4J |
+| TR-13 Structured transaction logging | VERIFIED | key=value fields; TransactionLoggingIntegrationTest; samples/logs/ |
+| TR-14 Custom exceptions | VERIFIED | exception package: InsufficientBalanceException, AccountNotFoundException, DuplicateTransactionException, InvalidTransactionException and others |
+| TR-15 JUnit 5 | VERIFIED | Full regression |
+| TR-16 At least 50,000 transactions | VERIFIED | 50,000 per run (benchmark-20261204-222437.md) |
+| TR-17 1, 5, 10 and 20 workers | VERIFIED | Same report; PERFORMANCE_ANALYSIS.md |
+
+### SQL Requirements
+
+| ID | Status | Evidence |
+|---|---|---|
+| SQL-01 to SQL-03 | VERIFIED | schema.sql was applied to all three databases, and every test runs against it. UNIQUE (transaction_id) is exercised by the idempotency tests. No dedicated test deliberately violates each CHECK constraint. |
+| SQL-04 Indexes with justification | VERIFIED | DESIGN_NOTE.md, section 6; index use seen in EXPLAIN output |
+| SQL-05 Joins, aggregates, grouping, filtering, transactional SQL | VERIFIED | reports.sql; repositories (ON CONFLICT, FOR UPDATE) |
+| SQL-06 to SQL-10 Reports | VERIFIED | reports.sql; ReportQueriesIntegrationTest; reports-20261204.txt |
+| SQL-11 EXPLAIN analysis of at least 3 queries | VERIFIED | All 5 analyzed: explain-20261204.txt; PERFORMANCE_ANALYSIS.md, section 9 |
+
+### Deliverables (assignment section 10)
+
+| ID | Status | Location |
+|---|---|---|
+| D-01 Source code in version control | COMPLETED | Git repository |
+| D-02 README with setup, assumptions and run instructions | COMPLETED | README.md; the demo command was executed as written |
+| D-03 DDL | COMPLETED | database/schema.sql |
+| D-04 Seed data | COMPLETED | database/seed.sql |
+| D-05 Reporting SQL | COMPLETED | database/reports.sql |
+| D-06 Architecture diagram | COMPLETED | docs/ARCHITECTURE_DIAGRAM.md (Mermaid) |
+| D-07 ER diagram | COMPLETED | docs/ER_DIAGRAM.png |
+| D-08 Unit and concurrency integration tests | COMPLETED | src/test |
+| D-09 Genuine structured sample logs | COMPLETED | samples/logs/ |
+| D-10 Performance results | COMPLETED | benchmark-results/ |
+| D-11 Performance analysis | COMPLETED | docs/PERFORMANCE_ANALYSIS.md |
+| D-12 Design note | COMPLETED | docs/DESIGN_NOTE.md |
+
+### Acceptance Criteria (assignment section 13)
+
+| ID | Status | Evidence |
+|---|---|---|
+| AC-01 No balance corruption under concurrency | VERIFIED | Concurrency tests; money conserved in all 4 benchmark runs |
+| AC-02 No negative balance | VERIFIED | Mandatory scenario; 0 negative balances in every run; CHECK constraint |
+| AC-03 No duplicate financial impact | VERIFIED | Idempotency tests; benchmark duplicates |
+| AC-04 Consistent failure status, reason and logs | VERIFIED | ADR-018 mapping; failure and audit rows; TransactionLoggingIntegrationTest |
+| AC-05 Setup and demonstration from the README | VERIFIED | Commands taken from the README and executed on 2026-12-04 |
+
+### Known Limitations
+
+- RISK-007 (accepted, documented in DESIGN_NOTE.md, section 8).
+- RISK-005 (open, low).

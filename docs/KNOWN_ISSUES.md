@@ -624,3 +624,54 @@ None. Regression: 128/128 passed. Test database empty after run.
 ### Current Blocking Issues
 
 None. Regression: 186/186 passed. Test database empty after run.
+
+---
+
+## Phase 13 - Final Deliverables Issue Updates (2026-12-04)
+
+### RISK-007 - Orphan PROCESSING Rows
+
+- Status: ACCEPTED - documented limitation (developer decision,
+  2026-12-04). Automatic reconciliation is not implemented.
+- Why this is safe:
+  - Balance updates and the SUCCESS status commit in the same
+    transaction (T2).
+  - So a row left in PROCESSING never has any balance change.
+  - A retry with the same ID receives REJECTED /
+    DUPLICATE_TRANSACTION (in progress) and cannot debit twice.
+- Observed: 0 PROCESSING rows after every benchmark run and every
+  test run.
+- Detection query and safe manual resolution: DESIGN_NOTE.md,
+  section 8.
+
+### LOW - Balance Values in Failure Reasons
+
+- Status: RESOLVED for logs (ADR-023).
+- FAILED log lines no longer contain the reason text. Account numbers
+  in logs are masked.
+- The full reason, including the balance, remains in
+  failed_transactions.reason. That table is in the database, not in
+  logs.
+
+### NEW - DuplicateTransactionException Is Not Thrown
+
+- Severity: LOW
+- Status: ACCEPTED - by design.
+- The class exists, as listed in assignment section 6.4.
+- Duplicates are detected without exceptions: ON CONFLICT DO NOTHING
+  in the claim transaction. They are returned as results (replayed
+  status, or REJECTED / DUPLICATE_TRANSACTION).
+- Throwing an exception would add nothing, and an error during the
+  claim would abort the transaction (see RISK-001).
+
+### Open Items
+
+| Item | Status |
+|---|---|
+| RISK-005: processed_at records transaction start time | OPEN, LOW |
+| DOC-001: stale document headers | OPEN, LOW |
+| Proposed partial indexes for Report 5 | Not applied; awaits developer decision |
+
+### Current Blocking Issues
+
+None.

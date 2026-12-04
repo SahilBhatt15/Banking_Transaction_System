@@ -1192,3 +1192,53 @@ Database creation by the developer is pending.
 Reason: 50,000+ requests x 4 worker configurations must not touch
 development data (ADR-017), and must not share a database with the
 automated tests.
+
+---
+
+## ADR-023: Masked Account Identifiers in Logs
+
+Date: 2026-12-04
+
+Status: Accepted
+
+### Context
+
+Assignment section 6.4 requires each log line to include the
+"relevant account identifier", and also says to avoid "full sensitive
+account data".
+
+A review against section 6.4 found three gaps:
+- SUCCESS lines had no account field.
+- FAILED lines printed the exception message. For example, the
+  InsufficientBalanceException message contains the full account
+  number and the available balance.
+- The DEBUG level was not used.
+
+### Decision
+
+- LogMasking.maskAccount keeps only the last four characters
+  (****0276), strips control characters, and prints "-" when the
+  value is absent.
+- Every completion and duplicate line contains these fields:
+  - transactionId, type;
+  - sourceAccount and destinationAccount (masked);
+  - channel, amount, status, errorCategory, durationMs.
+- FAILED lines no longer include the reason text. The full reason is
+  still stored in failed_transactions.reason for investigation.
+- REJECTED lines keep the reason, because validation messages never
+  contain account numbers or balances.
+- DEBUG: event=ACCOUNT_LOCKED with accountId (internal ID, not the
+  account number) and the lock wait time.
+
+### Consequences
+
+- Log lines can be correlated with an account without exposing it.
+- The full detail stays in access-controlled database tables.
+- Investigating a FAILED outcome needs a database lookup by
+  transactionId. The log line still gives the category.
+- Verified by TransactionLoggingIntegrationTest:
+  - It captures the real log output.
+  - It asserts that the full account number and the balance never
+    appear.
+  - Mutation check: putting the reason back into the FAILED log made
+    the test fail.

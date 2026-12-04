@@ -1,11 +1,12 @@
-
 # Multi-Threaded Banking Transaction Processing System
 
 ## Project Overview
 
 A Java-based banking transaction processing system developed as part of the Newgen Software technical assignment.
 
-The project aims to process banking transactions efficiently while ensuring financial accuracy, thread safety, database consistency, idempotency, and auditability.
+The project processes deposits, withdrawals and transfers concurrently
+while ensuring financial accuracy, thread safety, database consistency,
+idempotency and auditability.
 
 ## Project Objectives
 
@@ -18,25 +19,198 @@ The project aims to process banking transactions efficiently while ensuring fina
 - Compare performance using 1, 5, 10, and 20 worker threads.
 - Implement mandatory SQL reports and query optimization.
 
+## Results at a Glance
+
+All figures are measured. Sources: benchmark-results/ and
+docs/PERFORMANCE_ANALYSIS.md.
+
+| Item | Result |
+|---|---|
+| Automated tests | 231 tests, 0 failures, 0 skipped |
+| Mandatory scenario (10,000 balance; withdrawals of 7,000 and 5,000 at the same time) | Exactly one succeeds, in 20 of 20 repetitions |
+| Benchmark, 50,000 requests per run | 639 TPS with 1 worker; 2,163 with 5; 3,131 with 10; 3,406 with 20 |
+| Correctness under load | Money conserved, 0 negative balances, 0 PROCESSING rows, in all four runs |
+
 ## Selected Technology Stack
 
 | Technology | Purpose |
 |---|---|
 | Java 21 LTS | Core application development |
-| Spring Boot | Application framework |
+| Spring Boot 3.5 (non-web) | Application framework |
 | Apache Maven | Dependency and build management |
 | PostgreSQL 17.12 | Relational database |
-| Spring JDBC | Database connectivity |
+| Spring JDBC (JdbcTemplate) | Database access; no JPA |
 | HikariCP | Database connection pooling |
-| ThreadPoolExecutor | Concurrent transaction processing |
+| ThreadPoolExecutor | Bounded concurrent transaction processing |
 | SLF4J and Logback | Structured logging |
-| JUnit 5 | Automated testing |
+| JUnit 5 and Mockito | Automated testing |
 | Git | Version control |
-| VS Code | Development environment |
 
-## Architecture
+## Documentation
 
-Layered Modular Monolith Architecture.
+| Document | Contents |
+|---|---|
+| [docs/DESIGN_NOTE.md](docs/DESIGN_NOTE.md) | Transaction boundaries, locking, idempotency, index choices, limitations |
+| [docs/ARCHITECTURE_DIAGRAM.md](docs/ARCHITECTURE_DIAGRAM.md) | Component, sequence and environment diagrams |
+| [docs/ER_DIAGRAM.png](docs/ER_DIAGRAM.png) | Entity relationship diagram |
+| [docs/PERFORMANCE_ANALYSIS.md](docs/PERFORMANCE_ANALYSIS.md) | Benchmark results, throughput analysis, query plans |
+| [docs/ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md) | Architecture decision records ADR-001 to ADR-023 |
+| [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) | Risks and their status |
+| [docs/REQUIREMENTS_CHECKLIST.md](docs/REQUIREMENTS_CHECKLIST.md) | Requirement traceability |
+| [samples/logs/](samples/logs/) | Genuine structured log samples |
+
+## Project Structure
+
+```
+database/
+  schema.sql         DDL: tables, keys, CHECK and UNIQUE constraints, indexes
+  permissions.sql    Per-database user privileges
+  seed.sql           Synthetic seed data (development database)
+  reports.sql        The five mandatory reports (also prints EXPLAIN plans)
+src/main/java/com/banking/transaction/
+  model/             Requests, results, entities, enums
+  exception/         Custom exceptions (InsufficientBalanceException, ...)
+  repository/        JDBC repositories (SELECT ... FOR UPDATE, ON CONFLICT)
+  service/           Validation, ID claim, transaction processing
+  concurrency/       Bounded executor with blocking backpressure
+  simulator/         Seeded, reproducible workload generator
+  benchmark/         Benchmark runner, reset guard, report writer
+  util/              Constants and log masking
+benchmark-results/   Measured benchmark, report and EXPLAIN output
+samples/logs/        Sample structured logs
+```
+
+## Assumptions
+
+- Amounts are in INR with at most two decimal places. A valid amount
+  is at least 0.01. Arithmetic uses BigDecimal, never floating point.
+- Transaction types: DEPOSIT, WITHDRAWAL, TRANSFER.
+- Channels: ATM, INTERNET_BANKING, MOBILE_BANKING, BRANCH.
+- A deposit has only a destination account, a withdrawal only a
+  source account, and a transfer both, which must differ.
+- Status meaning (ADR-018):
+  - REJECTED: invalid input, including insufficient data and
+    same-account transfers.
+  - FAILED: a valid request that cannot complete (unknown or
+    inactive account, insufficient balance).
+  - SUCCESS: committed.
+- A repeated transaction ID never changes balances twice. If the
+  original has completed with the same details, its outcome is
+  replayed. If it is still in progress, or the details differ, the
+  repeat gets REJECTED / DUPLICATE_TRANSACTION.
+- A rejected request does not reserve its transaction ID, so a
+  corrected request may reuse it (ADR-020).
+- Requests come from the seeded simulator. A REST API is out of scope
+  (ADR-016).
+- All customer and account data is synthetic.
+
+## Setup
+
+### Prerequisites
+
+- Java 21, Maven 3.9 or newer, PostgreSQL 17.
+- psql on the PATH, or use its full path, for example
+  "C:\Program Files\PostgreSQL\17\bin\psql.exe".
+
+### 1. Create users and databases (once, as postgres)
+
+There are three separate databases, so tests and benchmarks can
+never touch development data (ADR-017, ADR-022).
+
+```sql
+-- psql -h localhost -U postgres
+CREATE ROLE banking_user LOGIN;
+CREATE ROLE banking_test_user LOGIN;
+CREATE ROLE banking_benchmark_user LOGIN;
+
+-- Set each password interactively; it is never written to a file.
+\password banking_user
+\password banking_test_user
+\password banking_benchmark_user
+
+CREATE DATABASE banking_db;
+CREATE DATABASE banking_test_db;
+CREATE DATABASE banking_benchmark_db;
+```
+
+### 2. Create the schema and grant privileges (in each database)
+
+```powershell
+$psql = "C:\Program Files\PostgreSQL\17\bin\psql.exe"
+foreach ($db in "banking_db", "banking_test_db", "banking_benchmark_db") {
+    & $psql -h localhost -U postgres -d $db -f database/schema.sql
+    & $psql -h localhost -U postgres -d $db -f database/permissions.sql
+}
+# Optional synthetic seed data, development database only:
+& $psql -h localhost -U postgres -d banking_db -f database/seed.sql
+```
+
+### 3. Provide passwords through environment variables
+
+Passwords are read only from environment variables. They are never in
+source control (ADR-015). Enter them without echoing:
+
+```powershell
+$env:BANKING_TEST_DB_PASSWORD = [System.Net.NetworkCredential]::new("", (Read-Host "banking_test_user password" -AsSecureString)).Password
+$env:BANKING_BENCHMARK_DB_PASSWORD = [System.Net.NetworkCredential]::new("", (Read-Host "banking_benchmark_user password" -AsSecureString)).Password
+$env:BANKING_DB_PASSWORD = [System.Net.NetworkCredential]::new("", (Read-Host "banking_user password" -AsSecureString)).Password
+```
+
+## Running
+
+### Tests
+
+```powershell
+mvn test
+```
+
+- Uses banking_test_db. Every test removes its own rows, so the
+  database is empty afterwards.
+- BenchmarkRunnerIntegrationTest runs only when
+  BANKING_BENCHMARK_DB_PASSWORD is set; otherwise it is reported as
+  skipped. It resets banking_benchmark_db by design.
+
+### Quick demonstration (under a minute, including startup)
+
+Processes 300 simulated requests with 4 workers on the benchmark
+database. It shows every outcome type in the log:
+
+```powershell
+mvn spring-boot:run "-Dspring-boot.run.profiles=benchmark" "-Dspring-boot.run.arguments=--benchmark.run=true --benchmark.requests=300 --benchmark.workers=4 --benchmark.warmup-requests=0 --benchmark.accounts=20 --benchmark.inactive-accounts=2 --benchmark.initial-balance=3000.00 --benchmark.output-dir=target/demo --logging.level.com.banking.transaction.service=INFO"
+```
+
+### Full benchmark (about 3 minutes)
+
+```powershell
+mvn spring-boot:run "-Dspring-boot.run.profiles=benchmark" "-Dspring-boot.run.arguments=--benchmark.run=true"
+```
+
+- 50,000 requests, with 1, 5, 10 and 20 workers.
+- The same seed and the same starting state are used for every run.
+- The Markdown report is written to benchmark-results/. Settings are
+  in src/main/resources/application-benchmark.properties.
+
+### SQL reports
+
+```powershell
+$env:PGPASSWORD = $env:BANKING_BENCHMARK_DB_PASSWORD
+& $psql -h localhost -U banking_benchmark_user -d banking_benchmark_db -v customer_id=440 -v min_transactions=85 -f database/reports.sql
+# The same queries as execution plans:
+& $psql -h localhost -U banking_benchmark_user -d banking_benchmark_db -v customer_id=440 -v min_transactions=85 -v "explain_prefix=EXPLAIN (ANALYZE, BUFFERS)" -f database/reports.sql
+Remove-Item Env:PGPASSWORD
+```
+
+Customer IDs depend on the latest benchmark reset. Find one with:
+
+    SELECT MIN(customer_id) FROM customers;
+
+### Development profile
+
+```powershell
+mvn spring-boot:run "-Dspring-boot.run.profiles=dev"
+```
+
+Connects to banking_db and logs the database identity.
 
 ## Development Environment
 
@@ -46,12 +220,6 @@ Layered Modular Monolith Architecture.
 - PostgreSQL: 17.12
 - Git: 2.54.0.windows.1
 - Database Management Tool: pgAdmin 4
-
-## Development Status
-
-Project initialization is currently in progress.
-
-Banking operations, database schema, concurrency mechanisms, automated tests, and performance benchmarks are pending implementation and verification.
 
 ## Developer
 

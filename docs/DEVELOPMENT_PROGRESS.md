@@ -1314,3 +1314,87 @@ documented ordering. The query was not changed.
     is selective.
 - Proposed (not applied): partial indexes on the requested account
   number columns, for Report 5's failed-attempt branches.
+
+---
+
+## Phase 13 - Final Deliverables
+
+Date: 2026-12-04
+
+### Logging Review Against Assignment Section 6.4 (ADR-023)
+
+A review found three gaps:
+- SUCCESS lines had no account field.
+- FAILED lines printed the full account number and the balance (via
+  the exception message).
+- The DEBUG level was not used.
+
+With the developer's approval:
+- Added util/LogMasking (last four characters only; control
+  characters replaced).
+- Every completion and duplicate line now has masked source and
+  destination accounts, type, channel, amount, status, errorCategory
+  and durationMs.
+- The FAILED reason is no longer logged. It is still stored in
+  failed_transactions.
+- Added a DEBUG line, event=ACCOUNT_LOCKED, with the lock wait time.
+
+Tests:
+- LogMaskingTest (5).
+- TransactionLoggingIntegrationTest (5): captures the real log
+  output and asserts the fields, the levels, a worker thread name,
+  and that the full account number and balance never appear.
+- Mutation check: putting the reason back into the FAILED log made
+  the test fail. The original was restored from a backup, and the
+  SHA-1 hash was verified.
+
+Test-order defect found and fixed:
+- TransactionLoggingIntegrationTest passed alone but failed in the
+  full suite.
+- Cause: BenchmarkRunnerIntegrationTest runs first. Its benchmark
+  profile sets the service logger to ERROR, and Logback levels are
+  JVM-wide, so the cached test context kept that level.
+- Reproduced with only those two classes.
+- Fix: the logging test sets the level it needs (INFO) and restores
+  the previous level afterwards.
+
+### Sample Logs
+
+- samples/logs/transaction-processing.log: 705 verbatim lines from a
+  real 300-request, 4-worker run at DEBUG level.
+- samples/logs/README.md: the command, the extraction filter, counts
+  that reconcile with the run's responses, and the field mapping to
+  section 6.4.
+- Spring startup lines were excluded, because they contain local
+  machine paths.
+
+### Documentation
+
+- docs/DESIGN_NOTE.md: transaction boundaries, locking, idempotency,
+  index choices, status mapping, logging and limitations. Every test
+  it cites was checked to exist.
+- docs/ARCHITECTURE_DIAGRAM.md: Mermaid component, sequence and
+  environment diagrams.
+- README.md was rewritten from the initialization-stage version.
+  - Kept: overview, objectives, stack, development environment,
+    developer and disclaimer.
+  - Added: results, documentation index, structure, assumptions,
+    setup, and run instructions.
+- RISK-007 is accepted as a documented limitation (developer
+  decision). Reasoning: a PROCESSING row never has balance changes.
+
+### Verified Results
+
+- mvn test: 231 tests, 0 failures, 0 errors, 0 skipped.
+- Build duration: 18.753 seconds. BUILD SUCCESS.
+- Test database: 0 rows in all five tables after the run.
+- The README quick demonstration command was executed exactly as
+  written:
+  - 300 requests, 4 workers, 795.9 TPS;
+  - 200 success, 98 failed, 2 rejected, 9 duplicates;
+  - 0 errors; correct=true.
+
+### Not Verified
+
+The Mermaid diagrams were written by hand and have not been rendered
+locally. GitHub renders Mermaid when the repository is viewed.
