@@ -679,3 +679,47 @@ The earlier figure of 97 tests predates the three NUL tests.
 CORE-04 - Transaction Service Layer (awaiting confirmation).
 See KNOWN_ISSUES.md Phase 10 for the risks that CORE-04 must
 address.
+
+---
+
+## Phase 10 - CORE-04.1 Idempotent Transaction ID Claim
+
+Date: 2026-12-04
+
+### Implemented
+
+- TransactionRepository.claimTransactionId(ValidatedTransaction):
+  INSERT ... ON CONFLICT (transaction_id) DO NOTHING RETURNING id.
+  It stores validated values at claim time.
+- model/ClaimOutcome: CLAIMED, DUPLICATE_COMPLETED,
+  DUPLICATE_IN_PROGRESS, DUPLICATE_CONFLICT.
+- model/TransactionClaimResult: immutable claim outcome.
+- service/TransactionClaimService: runs the claim in its own
+  TransactionTemplate (REQUIRES_NEW, READ COMMITTED) that commits
+  before any financial work. It classifies duplicates by comparing
+  validated values and logs event=TRANSACTION_CLAIM.
+
+### Tests Added
+
+- TransactionRepositoryWriteTest: 2 claim tests (rolled back).
+- TransactionClaimServiceTest: 12 tests (7 scenarios, plus the
+  concurrency scenario repeated 5 times).
+  - The class is not @Transactional because claims commit.
+  - It verifies the database identity before testing and before
+    cleanup.
+  - It deletes only rows with its unique per-test ID prefix.
+- Concurrency scenario: 10 threads with the same transaction ID,
+  released together by a CountDownLatch with timeouts.
+  - Result in all 5 repetitions: exactly 1 CLAIMED,
+    9 DUPLICATE_IN_PROGRESS and 1 database row.
+
+### Verified Results
+
+- mvn test: 114 tests, 0 failures, 0 errors, 0 skipped.
+- Build duration: 7.615 seconds. BUILD SUCCESS.
+- All five test database tables: 0 rows after the run.
+- Development database: not accessed.
+
+### Next Milestone
+
+CORE-04.2 - Deposit processing.

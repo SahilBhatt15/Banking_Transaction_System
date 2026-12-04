@@ -107,6 +107,54 @@ public class TransactionRepository {
         return total == null ? 0L : total;
     }
 
+    /**
+     * Atomically claims an external transaction ID for a validated
+     * request by inserting a PROCESSING row.
+     *
+     * <p>ON CONFLICT DO NOTHING means a duplicate ID never raises
+     * an exception, so the surrounding PostgreSQL transaction is
+     * not aborted. When another transaction is inserting the same
+     * ID concurrently, PostgreSQL waits for it to finish and then
+     * reports a conflict only if that transaction committed.
+     *
+     * <p>Validated values are stored at claim time so that a later
+     * duplicate request can be compared exactly.
+     *
+     * @return the generated internal ID, or empty if the transaction
+     *         ID already exists
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<Long> claimTransactionId(ValidatedTransaction transaction) {
+
+        String sql = """
+                INSERT INTO transactions (
+                    transaction_id,
+                    transaction_type,
+                    requested_source_account,
+                    requested_destination_account,
+                    requested_amount,
+                    amount,
+                    channel,
+                    status
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'PROCESSING')
+                ON CONFLICT (transaction_id) DO NOTHING
+                RETURNING id
+                """;
+
+        return jdbcTemplate.query(
+                sql,
+                (rs, rowNum) -> rs.getLong("id"),
+                transaction.getTransactionId(),
+                transaction.getTransactionType().name(),
+                transaction.getSourceAccountNumber(),
+                transaction.getDestinationAccountNumber(),
+                transaction.getAmount().toPlainString(),
+                transaction.getAmount(),
+                transaction.getChannel().name()
+        ).stream().findFirst();
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public long insertProcessingTransaction(TransactionRequest request) {
 

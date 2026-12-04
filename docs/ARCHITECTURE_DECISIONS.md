@@ -1052,10 +1052,15 @@ Superseded guidance:
   describe FAILED as technical-only. For this project, ADR-018
   takes precedence.
 
-Open point:
+Duplicate transaction IDs (confirmed on 2026-12-04, CORE-04.1):
 
-- The status for a duplicate transaction ID with conflicting
-  request details will be decided in CORE-04.1 (idempotent claim).
+| Duplicate scenario | Returned to caller | Original row |
+|---|---|---|
+| Same ID, different details | REJECTED / DUPLICATE_TRANSACTION | Unchanged |
+| Same ID and details, original PROCESSING | REJECTED / DUPLICATE_TRANSACTION (in progress) | Unchanged |
+| Same ID and details, original final | Original status replayed, duplicate flag set | Unchanged |
+
+A duplicate never creates a new row and never has financial impact.
 
 ### ADR-019: Two-Phase Persistence for Idempotency and Failures
 

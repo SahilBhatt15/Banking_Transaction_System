@@ -117,6 +117,53 @@ class TransactionRepositoryWriteTest {
     }
 
     @Test
+    void shouldClaimNewTransactionIdWithValidatedValues() {
+
+        ValidatedTransaction validated = validator.validate(request);
+
+        long id = transactionRepository
+                .claimTransactionId(validated)
+                .orElseThrow();
+
+        Transaction transaction = transactionRepository
+                .findById(id)
+                .orElseThrow();
+
+        assertEquals(request.getTransactionId(),
+                transaction.getTransactionId());
+        assertEquals(TransactionStatus.PROCESSING,
+                transaction.getStatus());
+        assertEquals("DEPOSIT", transaction.getTransactionType());
+        assertNull(transaction.getRequestedSourceAccount());
+        assertEquals("TXN-WRITE-001",
+                transaction.getRequestedDestinationAccount());
+        assertEquals(new BigDecimal("1500.50"),
+                transaction.getAmount());
+        assertEquals("BRANCH", transaction.getChannel());
+        assertNull(transaction.getProcessedAt());
+    }
+
+    @Test
+    void shouldReturnEmptyWhenTransactionIdIsAlreadyClaimed() {
+
+        ValidatedTransaction validated = validator.validate(request);
+
+        assertTrue(transactionRepository
+                .claimTransactionId(validated).isPresent());
+
+        assertTrue(transactionRepository
+                .claimTransactionId(validated).isEmpty());
+
+        Long rows = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM transactions WHERE transaction_id = ?",
+                Long.class,
+                request.getTransactionId()
+        );
+
+        assertEquals(1L, rows);
+    }
+
+    @Test
     void shouldUpdateValidatedDetails() {
 
         long id = transactionRepository

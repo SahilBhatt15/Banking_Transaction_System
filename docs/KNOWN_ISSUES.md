@@ -523,3 +523,31 @@ must address before financial correctness can be claimed.
 ### Current Blocking Issues
 
 None. Regression: 100/100 passed. Test database empty after run.
+
+---
+
+## Phase 10 - CORE-04.1 Issue Updates (2026-12-04)
+
+### RISK-001 - Duplicate Insert Aborts the Database Transaction
+
+- Status: RESOLVED for validated requests.
+- Resolution: claimTransactionId uses ON CONFLICT DO NOTHING in a
+  separate committed transaction (TransactionClaimService).
+- Verification: TransactionClaimServiceTest. Under 10-thread
+  concurrency, exactly one claim succeeds, repeated 5 times.
+- Remaining: insertProcessingTransaction (a plain INSERT) is still
+  used for requests that fail validation. Its duplicate handling
+  must be addressed in CORE-04.5 (rejection persistence).
+
+### RISK-002 - Replay Comparison Cannot Use Stored Raw Fields
+
+- Status: RESOLVED.
+- Resolution: The claim stores validated, normalized values.
+  Duplicates are compared on type, account numbers, amount
+  (compareTo) and channel. A fingerprint column is not needed.
+- Verification: Conflict tests for amount, channel and
+  type/accounts, plus a normalized-equivalence test.
+
+### Current Blocking Issues
+
+None. Regression: 114/114 passed. Test database empty after run.
