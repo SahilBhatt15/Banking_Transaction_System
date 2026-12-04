@@ -511,3 +511,19 @@ Verified regression: 161 tests passed, 0 failures.
 - [ ] SQL reports, EXPLAIN ANALYZE, benchmarks, final docs.
 
 Verified regression: 178 tests passed, 0 failures.
+
+---
+
+## Phase 10 - Progress Update (2026-12-04, after CORE-04.5)
+
+- [x] Invalid transaction rejection with persisted REJECTED records.
+- [x] Request entry point (processRequest).
+- [x] Hostile input handling (NUL, CR/LF, oversized values).
+- [x] CORE-04 Transaction Service Layer complete.
+- [ ] Bounded ThreadPoolExecutor with backpressure (CORE-05).
+- [ ] Transaction simulator, 50,000+ requests per run.
+- [ ] Benchmarks with 1, 5, 10 and 20 workers.
+- [ ] Five SQL reports and EXPLAIN ANALYZE for at least 3 queries.
+- [ ] README, DESIGN_NOTE.md, architecture diagram, sample logs.
+
+Verified regression: 186 tests passed, 0 failures.

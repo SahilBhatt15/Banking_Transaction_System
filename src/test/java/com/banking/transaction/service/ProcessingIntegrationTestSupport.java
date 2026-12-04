@@ -51,10 +51,22 @@ abstract class ProcessingIntegrationTestSupport {
     protected String runId;
     protected long customerId;
 
+    /**
+     * Highest transactions.id before the test. Rejected rows have a NULL
+     * transaction_id (ADR-020), so cleanup identifies them by
+     * id > this value. Test classes run sequentially, so no other test
+     * creates rows in this window.
+     */
+    private long maxTransactionIdBefore;
+
     @BeforeEach
     void createCustomer() {
 
         assertTestDatabase();
+
+        maxTransactionIdBefore = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(MAX(id), 0) FROM transactions",
+                Long.class);
 
         runId = UUID.randomUUID().toString().substring(0, 8)
                 .toUpperCase();
@@ -79,17 +91,20 @@ abstract class ProcessingIntegrationTestSupport {
         String ownedTransactions = """
                 SELECT id FROM transactions
                 WHERE transaction_id LIKE ?
+                   OR (transaction_id IS NULL AND id > ?)
                 """;
+
+        Object[] owned = {txPrefix() + "%", maxTransactionIdBefore};
 
         jdbcTemplate.update("DELETE FROM failed_transactions "
                 + "WHERE transaction_id IN (" + ownedTransactions + ")",
-                txPrefix() + "%");
+                owned);
         jdbcTemplate.update("DELETE FROM transaction_audit "
                 + "WHERE transaction_id IN (" + ownedTransactions + ")",
-                txPrefix() + "%");
-        jdbcTemplate.update(
-                "DELETE FROM transactions WHERE transaction_id LIKE ?",
-                txPrefix() + "%");
+                owned);
+        jdbcTemplate.update("DELETE FROM transactions "
+                + "WHERE id IN (" + ownedTransactions + ")",
+                owned);
         jdbcTemplate.update(
                 "DELETE FROM accounts WHERE customer_id = ?", customerId);
         jdbcTemplate.update(
@@ -249,6 +264,18 @@ abstract class ProcessingIntegrationTestSupport {
                 Long.class, txId(idSuffix));
 
         return count == null ? 0L : count;
+    }
+
+    /** Internal IDs of rejected (NULL transaction_id) rows from this test. */
+    protected List<Long> rejectedRowIds() {
+
+        return jdbcTemplate.queryForList(
+                """
+                SELECT id FROM transactions
+                WHERE transaction_id IS NULL AND id > ?
+                ORDER BY id
+                """,
+                Long.class, maxTransactionIdBefore);
     }
 
     protected String txPrefix() {

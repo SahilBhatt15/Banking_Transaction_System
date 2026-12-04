@@ -12,6 +12,8 @@ public final class TransactionConstants {
 
     public static final int MAX_REQUESTED_ACCOUNT_LENGTH = 100;
 
+    public static final int MAX_REQUESTED_AMOUNT_LENGTH = 100;
+
     private TransactionConstants() {
     }
 }

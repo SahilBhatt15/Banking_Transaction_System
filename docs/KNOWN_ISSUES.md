@@ -587,3 +587,40 @@ None. Regression: 114/114 passed. Test database empty after run.
 ### Current Blocking Issues
 
 None. Regression: 128/128 passed. Test database empty after run.
+
+---
+
+## Phase 10 - CORE-04.5 Issue Updates (2026-12-04)
+
+### RISK-001 - Duplicate Insert Aborts the Database Transaction
+
+- Status: RESOLVED.
+- Valid requests claim their ID with ON CONFLICT DO NOTHING
+  (CORE-04.1).
+- Invalid requests store a NULL transaction_id (ADR-020), so they
+  can never violate the UNIQUE constraint.
+- Verification: RejectionProcessingTest.
+  shouldRejectInvalidRequestReusingCommittedIdSafely.
+
+### RISK-006 - Unbounded requested_amount Storage
+
+- Status: RESOLVED for the service path.
+- insertRejectedTransaction limits requested_amount to 100
+  characters.
+- Verification: RejectionProcessingTest.
+  shouldPersistHostileRawFieldsSafely.
+- Note: The older insertProcessingTransaction method is no longer
+  used by production code; only repository tests use it. It may be
+  removed during final cleanup.
+
+### LOW - Balance Values in Failure Reasons
+
+- Status: OPEN - ACCEPTED for synthetic data.
+- InsufficientBalanceException messages include the available
+  balance. These messages are written to logs and failure_reason.
+- Production systems usually avoid logging balances. This is
+  acceptable here because all data is synthetic.
+
+### Current Blocking Issues
+
+None. Regression: 186/186 passed. Test database empty after run.

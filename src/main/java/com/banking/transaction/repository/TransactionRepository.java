@@ -155,6 +155,79 @@ public class TransactionRepository {
         ).stream().findFirst();
     }
 
+    /**
+     * Records a request that failed input validation as REJECTED.
+     *
+     * <p>transaction_id is deliberately stored as NULL (ADR-020). An
+     * invalid request does not claim its ID, so it can never conflict
+     * with the UNIQUE constraint, and a corrected request can reuse
+     * the ID. Raw fields are sanitized and length-limited.
+     *
+     * @return the generated internal ID
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long insertRejectedTransaction(TransactionRequest request) {
+
+        String sql = """
+                INSERT INTO transactions (
+                    transaction_id,
+                    transaction_type,
+                    requested_source_account,
+                    requested_destination_account,
+                    requested_amount,
+                    channel,
+                    status,
+                    processed_at
+                )
+                VALUES (NULL, ?, ?, ?, ?, ?, 'REJECTED', CURRENT_TIMESTAMP)
+                RETURNING id
+                """;
+
+        Long generatedId = jdbcTemplate.queryForObject(
+                sql,
+                Long.class,
+                request == null ? null : safeText(
+                        request.getTransactionType(),
+                        TransactionConstants.MAX_TRANSACTION_TYPE_LENGTH),
+                request == null ? null : safeText(
+                        request.getSourceAccountNumber(),
+                        TransactionConstants.MAX_REQUESTED_ACCOUNT_LENGTH),
+                request == null ? null : safeText(
+                        request.getDestinationAccountNumber(),
+                        TransactionConstants.MAX_REQUESTED_ACCOUNT_LENGTH),
+                request == null ? null : safeText(
+                        request.getAmount(),
+                        TransactionConstants.MAX_REQUESTED_AMOUNT_LENGTH),
+                request == null ? null : safeText(
+                        request.getChannel(),
+                        TransactionConstants.MAX_CHANNEL_LENGTH)
+        );
+
+        if (generatedId == null) {
+            throw new IllegalStateException(
+                    "Failed to retrieve generated transaction ID"
+            );
+        }
+
+        return generatedId;
+    }
+
+    /**
+     * Returns the raw value with every control character (including NUL,
+     * CR and LF) replaced and its length limited. Used for values that
+     * are written into log lines and failure messages, to prevent log
+     * injection.
+     */
+    public static String sanitizeForRecord(String value, int maximumLength) {
+
+        if (value == null) {
+            return null;
+        }
+
+        return safeText(value.replaceAll("\\p{Cntrl}", "�"),
+                maximumLength);
+    }
+
     @Transactional(propagation = Propagation.MANDATORY)
     public long insertProcessingTransaction(TransactionRequest request) {
 
@@ -291,7 +364,7 @@ public class TransactionRepository {
         return normalized;
     }
 
-    private String safeText(String value, int maximumLength) {
+    private static String safeText(String value, int maximumLength) {
 
         if (value == null) {
             return null;

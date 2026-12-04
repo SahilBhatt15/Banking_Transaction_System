@@ -925,3 +925,62 @@ removed (13 tests).
 CORE-04.5 - Request entry point and rejection persistence for
 invalid requests: REJECTED rows, failure records and the
 insertProcessingTransaction duplicate handling from RISK-001.
+
+---
+
+## Phase 10 - CORE-04.5 Request Entry Point and Rejection Persistence
+
+Date: 2026-12-04
+
+### Implemented
+
+- TransactionProcessingService.processRequest(TransactionRequest) is
+  the main entry point. It validates the request, then calls
+  process(ValidatedTransaction).
+- On InvalidTransactionException, the following are recorded in one
+  separate transaction, and no account is read or locked:
+  - a REJECTED row with transaction_id = NULL (ADR-020)
+  - a failure row with the validation category
+  - an audit row
+- TransactionRepository.insertRejectedTransaction stores sanitized,
+  length-limited raw fields, including requested_amount.
+- TransactionRepository.sanitizeForRecord replaces all control
+  characters, to prevent log injection.
+- New constant: TransactionConstants.MAX_REQUESTED_AMOUNT_LENGTH = 100.
+- Structured log event added: REJECTION_RECORDING_ERROR.
+
+### Test Support Change
+
+ProcessingIntegrationTestSupport takes a MAX(id) snapshot before each
+test. Cleanup also deletes NULL-ID rows created after that snapshot,
+in foreign key order.
+
+### Tests Added - RejectionProcessingTest (8)
+
+- A valid raw request is normalized and processed to SUCCESS.
+- REJECTED is recorded for INVALID_AMOUNT, SAME_ACCOUNT_TRANSFER,
+  INVALID_TRANSACTION_TYPE, INVALID_CHANNEL and a null request.
+  Each has a row, a failure row and an audit row, and no balance
+  changes.
+- A corrected request can reuse the ID of a rejected request.
+- An invalid request reusing a committed ID is rejected safely, and
+  the original is untouched.
+- Hostile input is stored safely: NUL characters, CR/LF and a
+  5000-character amount.
+
+### Verified Results
+
+- mvn test: 186 tests, 0 failures, 0 errors, 0 skipped.
+- Build duration: 11.195 seconds. BUILD SUCCESS.
+- All five test database tables: 0 rows after the run.
+- Development database: not accessed.
+
+### Core Transaction Processing Status
+
+CORE-04 (Transaction Service Layer) is complete: validation, claim,
+deposit, withdrawal, transfer, rejection, failure persistence and
+duplicate handling.
+
+### Next Milestone
+
+CORE-05 - Bounded ThreadPoolExecutor and transaction simulator.

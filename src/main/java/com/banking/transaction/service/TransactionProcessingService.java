@@ -5,11 +5,13 @@ import com.banking.transaction.exception.AccountNotFoundException;
 import com.banking.transaction.exception.BalanceLimitExceededException;
 import com.banking.transaction.exception.BankingException;
 import com.banking.transaction.exception.InsufficientBalanceException;
+import com.banking.transaction.exception.InvalidTransactionException;
 import com.banking.transaction.model.Account;
 import com.banking.transaction.model.AccountStatus;
 import com.banking.transaction.model.ErrorCategory;
 import com.banking.transaction.model.FailedTransaction;
 import com.banking.transaction.model.TransactionClaimResult;
+import com.banking.transaction.model.TransactionRequest;
 import com.banking.transaction.model.TransactionResult;
 import com.banking.transaction.model.TransactionStatus;
 import com.banking.transaction.model.ValidatedTransaction;
@@ -58,6 +60,9 @@ public class TransactionProcessingService {
     static final String EVENT_COMPLETED = "TRANSACTION_COMPLETED";
     private static final int MAX_THREAD_NAME_LENGTH = 100;
 
+    private static final int MAX_RECORDED_ID_LENGTH = 100;
+
+    private final TransactionRequestValidator validator;
     private final TransactionClaimService claimService;
     private final AccountRepository accountRepository;
     private final TransactionRepository transactionRepository;
@@ -67,6 +72,7 @@ public class TransactionProcessingService {
     private final TransactionTemplate outcomeTransactionTemplate;
 
     public TransactionProcessingService(
+            TransactionRequestValidator validator,
             TransactionClaimService claimService,
             AccountRepository accountRepository,
             TransactionRepository transactionRepository,
@@ -74,6 +80,7 @@ public class TransactionProcessingService {
             FailedTransactionRepository failedTransactionRepository,
             PlatformTransactionManager transactionManager) {
 
+        this.validator = validator;
         this.claimService = claimService;
         this.accountRepository = accountRepository;
         this.transactionRepository = transactionRepository;
@@ -85,6 +92,30 @@ public class TransactionProcessingService {
                 newTransactionTemplate(transactionManager);
     }
 
+    /**
+     * Main entry point for raw requests. It validates the request and
+     * then processes it. Invalid input is recorded as REJECTED with the
+     * validation error category (ADR-018). The rejected request does
+     * not claim its transaction ID (ADR-020).
+     */
+    public TransactionResult processRequest(TransactionRequest request) {
+
+        long startNanos = System.nanoTime();
+        ValidatedTransaction validated;
+
+        try {
+            validated = validator.validate(request);
+
+        } catch (InvalidTransactionException exception) {
+            return recordRejection(request, exception, startNanos);
+        }
+
+        return process(validated);
+    }
+
+    /**
+     * Processes a request that has already been validated.
+     */
     public TransactionResult process(ValidatedTransaction transaction) {
 
         Objects.requireNonNull(transaction, "transaction");
@@ -361,6 +392,51 @@ public class TransactionProcessingService {
         return new TransactionResult(transaction.getTransactionId(),
                 TransactionStatus.FAILED, category, reason,
                 durationMs, false);
+    }
+
+    /**
+     * Records a validation rejection in its own transaction. No account
+     * is read or locked. If recording fails, the request is still
+     * reported as REJECTED because it had no financial effect.
+     */
+    private TransactionResult recordRejection(TransactionRequest request,
+                                              InvalidTransactionException
+                                                      exception,
+                                              long startNanos) {
+
+        ErrorCategory category = exception.getErrorCategory();
+        String rawId = request == null
+                ? null
+                : TransactionRepository.sanitizeForRecord(
+                        request.getTransactionId(), MAX_RECORDED_ID_LENGTH);
+        String reason = exception.getMessage()
+                + " [requested transaction ID: " + rawId + "]";
+        long durationMs = elapsedMs(startNanos);
+
+        try {
+            outcomeTransactionTemplate.executeWithoutResult(status -> {
+                long internalId =
+                        transactionRepository.insertRejectedTransaction(request);
+                failedTransactionRepository.insertFailure(
+                        internalId, category, reason);
+                auditRepository.insertAudit(internalId, EVENT_COMPLETED,
+                        threadName(), TransactionStatus.REJECTED.name(),
+                        durationMs, reason);
+            });
+
+        } catch (RuntimeException recordingException) {
+            log.error("event=REJECTION_RECORDING_ERROR transactionId={} "
+                            + "errorCategory={}",
+                    rawId, category, recordingException);
+        }
+
+        log.warn("event={} transactionId={} status=REJECTED "
+                        + "errorCategory={} reason=\"{}\" durationMs={}",
+                EVENT_COMPLETED, rawId, category, exception.getMessage(),
+                durationMs);
+
+        return new TransactionResult(rawId, TransactionStatus.REJECTED,
+                category, exception.getMessage(), durationMs, false);
     }
 
     private TransactionResult duplicateResult(

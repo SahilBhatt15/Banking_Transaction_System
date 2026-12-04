@@ -1095,3 +1095,47 @@ No deadlock retry is implemented. With consistent lock ordering,
 transfers between the same pair of accounts cannot form a lock cycle.
 Any unexpected database error is recorded as FAILED / DATABASE_ERROR
 after a confirmed rollback.
+
+---
+
+## ADR-020: Rejected Requests Do Not Claim Their Transaction ID
+
+Status: ACCEPTED - Implemented in CORE-04.5 on 2026-12-04.
+Open to developer review.
+
+### Problem
+
+A request that fails input validation must be recorded as REJECTED
+(ADR-018). If its row stored the transaction ID:
+
+- A later valid request with the same ID would be treated as a
+  duplicate and could never be processed.
+- An invalid request reusing an already committed ID would violate
+  the UNIQUE constraint, and the rejection could not be recorded.
+
+### Decision
+
+- Rejected rows are stored with transaction_id = NULL.
+- The requested transaction ID is kept, sanitized, in
+  failed_transactions.failure_reason for traceability.
+- Only validated requests claim an ID (CORE-04.1).
+
+This follows the idempotency-key practice of payment APIs such as
+Stripe: no idempotent result is saved for requests that fail
+parameter validation.
+
+### Trade-offs
+
+- A rejected row cannot be found by transaction_id directly. Use the
+  failure reason text or the time window instead.
+- A client that keeps sending the same invalid request creates one
+  REJECTED row per attempt. This is intended, as each attempt is
+  audited.
+
+### Input Safety
+
+- Raw fields are stored with NUL characters replaced and their
+  length limited.
+- The requested ID written to logs and failure reasons has all
+  control characters (including CR and LF) replaced, which prevents
+  log injection.
