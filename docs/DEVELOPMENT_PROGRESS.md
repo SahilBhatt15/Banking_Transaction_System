@@ -723,3 +723,73 @@ Date: 2026-12-04
 ### Next Milestone
 
 CORE-04.2 - Deposit processing.
+
+---
+
+## Phase 10 - CORE-04.2 Deposit Processing
+
+Date: 2026-12-04
+
+### Implemented
+
+service/TransactionProcessingService.process(ValidatedTransaction):
+
+1. Claims the transaction ID (committed, TransactionClaimService).
+2. Runs the financial transaction (TransactionTemplate,
+   REQUIRES_NEW, READ COMMITTED):
+   - Resolves the account and locks it with SELECT FOR UPDATE.
+   - Checks ACTIVE status after locking.
+   - Checks the maximum balance limit.
+   - Updates the balance and stores the validated details.
+   - Marks the row SUCCESS and writes the audit row, then commits.
+3. On BankingException, DataAccessException or another runtime
+   error, the financial work is rolled back. FAILED status, the
+   failed_transactions row and the audit row are then written in a
+   separate transaction (ADR-019).
+4. Duplicates follow ADR-018. A completed duplicate replays the
+   original status and its recorded error category.
+
+WITHDRAWAL and TRANSFER currently throw
+UnsupportedOperationException before the claim, so no PROCESSING
+row is created. This is removed in CORE-04.3 and CORE-04.4.
+
+Structured log events: TRANSACTION_CLAIM, TRANSACTION_COMPLETED,
+DUPLICATE_TRANSACTION, TRANSACTION_DATABASE_ERROR,
+TRANSACTION_INTERNAL_ERROR, FAILURE_RECORDING_ERROR.
+
+### Tests Added - DepositProcessingTest (14)
+
+- Successful deposit with balance, row state, audit and no failure.
+- FAILED for ACCOUNT_NOT_FOUND, ACCOUNT_INACTIVE and
+  BALANCE_LIMIT_EXCEEDED. Balance unchanged; failure and audit
+  rows persisted after rollback.
+- Duplicate replay of SUCCESS (credited once) and FAILED
+  (original category).
+- REJECTED / DUPLICATE_TRANSACTION for a conflicting duplicate.
+- Unsupported type creates no row.
+- 10 concurrent deposits with distinct IDs, repeated 3 times:
+  every deposit applied (lost-update check).
+- 10 concurrent submissions of the same ID, repeated 3 times:
+  exactly one credit.
+
+### Lock Mutation Check
+
+- FOR UPDATE was temporarily removed from findByIdForUpdate, and
+  the concurrent deposit test was run.
+- Result: 3/3 runs failed. The expected balance was 2000.00; the
+  actual balances were 1500.00, 1600.00 and 1600.00 (lost updates).
+- The file was restored with git checkout, and the full suite
+  passed afterwards.
+- This shows the test detects a missing row lock.
+
+### Verified Results
+
+- mvn test: 128 tests, 0 failures, 0 errors, 0 skipped.
+- Build duration: 6.651 seconds. BUILD SUCCESS.
+- All five test database tables: 0 rows after the run.
+- Development database: not accessed.
+
+### Next Milestone
+
+CORE-04.3 - Withdrawal processing, including the mandatory
+10000 / 7000 / 5000 concurrent withdrawal test.

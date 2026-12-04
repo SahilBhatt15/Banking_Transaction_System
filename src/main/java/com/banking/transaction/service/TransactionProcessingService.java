@@ -1,0 +1,336 @@
+package com.banking.transaction.service;
+
+import com.banking.transaction.exception.AccountInactiveException;
+import com.banking.transaction.exception.AccountNotFoundException;
+import com.banking.transaction.exception.BalanceLimitExceededException;
+import com.banking.transaction.exception.BankingException;
+import com.banking.transaction.model.Account;
+import com.banking.transaction.model.AccountStatus;
+import com.banking.transaction.model.ErrorCategory;
+import com.banking.transaction.model.FailedTransaction;
+import com.banking.transaction.model.TransactionClaimResult;
+import com.banking.transaction.model.TransactionResult;
+import com.banking.transaction.model.TransactionStatus;
+import com.banking.transaction.model.TransactionType;
+import com.banking.transaction.model.ValidatedTransaction;
+import com.banking.transaction.repository.AccountRepository;
+import com.banking.transaction.repository.FailedTransactionRepository;
+import com.banking.transaction.repository.TransactionAuditRepository;
+import com.banking.transaction.repository.TransactionRepository;
+import com.banking.transaction.util.MonetaryConstants;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Processes validated banking transactions (ADR-007, ADR-008, ADR-019).
+ *
+ * <p>Flow:
+ * <ol>
+ *   <li>Claim the transaction ID in its own committed transaction.</li>
+ *   <li>Run the financial work in one transaction: lock accounts with
+ *       SELECT FOR UPDATE, apply business rules, update balances,
+ *       mark SUCCESS and write the audit row, then commit.</li>
+ *   <li>If the financial work throws, it is rolled back completely.
+ *       The FAILED status, failure row and audit row are then
+ *       recorded in a separate transaction.</li>
+ * </ol>
+ *
+ * <p>SUCCESS is returned only after the financial transaction has
+ * committed. Status mapping follows ADR-018.
+ */
+@Service
+public class TransactionProcessingService {
+
+    private static final Logger log =
+            LoggerFactory.getLogger(TransactionProcessingService.class);
+
+    static final String EVENT_COMPLETED = "TRANSACTION_COMPLETED";
+    private static final int MAX_THREAD_NAME_LENGTH = 100;
+
+    private final TransactionClaimService claimService;
+    private final AccountRepository accountRepository;
+    private final TransactionRepository transactionRepository;
+    private final TransactionAuditRepository auditRepository;
+    private final FailedTransactionRepository failedTransactionRepository;
+    private final TransactionTemplate financialTransactionTemplate;
+    private final TransactionTemplate outcomeTransactionTemplate;
+
+    public TransactionProcessingService(
+            TransactionClaimService claimService,
+            AccountRepository accountRepository,
+            TransactionRepository transactionRepository,
+            TransactionAuditRepository auditRepository,
+            FailedTransactionRepository failedTransactionRepository,
+            PlatformTransactionManager transactionManager) {
+
+        this.claimService = claimService;
+        this.accountRepository = accountRepository;
+        this.transactionRepository = transactionRepository;
+        this.auditRepository = auditRepository;
+        this.failedTransactionRepository = failedTransactionRepository;
+        this.financialTransactionTemplate =
+                newTransactionTemplate(transactionManager);
+        this.outcomeTransactionTemplate =
+                newTransactionTemplate(transactionManager);
+    }
+
+    public TransactionResult process(ValidatedTransaction transaction) {
+
+        Objects.requireNonNull(transaction, "transaction");
+        long startNanos = System.nanoTime();
+
+        if (transaction.getTransactionType() != TransactionType.DEPOSIT) {
+            // Checked before claiming so that no PROCESSING row is left
+            // behind. Removed when CORE-04.3 and CORE-04.4 are implemented.
+            throw new UnsupportedOperationException(
+                    transaction.getTransactionType()
+                            + " processing is not implemented yet");
+        }
+
+        TransactionClaimResult claim = claimService.claim(transaction);
+
+        if (!claim.isClaimed()) {
+            return duplicateResult(transaction, claim, startNanos);
+        }
+
+        long internalId = claim.getInternalId();
+
+        try {
+            financialTransactionTemplate.executeWithoutResult(status ->
+                    executeDeposit(internalId, transaction, startNanos));
+
+        } catch (BankingException exception) {
+            return recordFailure(internalId, transaction,
+                    exception.getErrorCategory(),
+                    exception.getMessage(), startNanos);
+
+        } catch (DataAccessException | TransactionException exception) {
+            log.error("event=TRANSACTION_DATABASE_ERROR transactionId={} "
+                            + "internalId={}",
+                    transaction.getTransactionId(), internalId, exception);
+            return recordFailure(internalId, transaction,
+                    ErrorCategory.DATABASE_ERROR,
+                    "Database error; transaction rolled back", startNanos);
+
+        } catch (RuntimeException exception) {
+            log.error("event=TRANSACTION_INTERNAL_ERROR transactionId={} "
+                            + "internalId={}",
+                    transaction.getTransactionId(), internalId, exception);
+            return recordFailure(internalId, transaction,
+                    ErrorCategory.INTERNAL_ERROR,
+                    "Internal error; transaction rolled back", startNanos);
+        }
+
+        long durationMs = elapsedMs(startNanos);
+
+        log.info("event={} transactionId={} type={} status=SUCCESS "
+                        + "amount={} durationMs={}",
+                EVENT_COMPLETED, transaction.getTransactionId(),
+                transaction.getTransactionType(), transaction.getAmount(),
+                durationMs);
+
+        return new TransactionResult(transaction.getTransactionId(),
+                TransactionStatus.SUCCESS, null,
+                "Transaction completed successfully", durationMs, false);
+    }
+
+    /** Runs inside the financial transaction. Any exception rolls back. */
+    private void executeDeposit(long internalId,
+                                ValidatedTransaction transaction,
+                                long startNanos) {
+
+        String accountNumber = transaction.getDestinationAccountNumber();
+        Account account = lockActiveAccount(accountNumber);
+
+        BigDecimal newBalance =
+                account.getBalance().add(transaction.getAmount());
+
+        if (newBalance.compareTo(
+                MonetaryConstants.MAX_ACCOUNT_BALANCE) > 0) {
+            throw new BalanceLimitExceededException(
+                    accountNumber, newBalance);
+        }
+
+        requireOneRow(accountRepository.updateBalance(
+                account.getAccountId(), newBalance), "account balance");
+
+        requireOneRow(transactionRepository.updateValidatedDetails(
+                internalId, transaction, null, account.getAccountId()),
+                "transaction details");
+
+        requireOneRow(transactionRepository.updateFinalStatus(
+                internalId, TransactionStatus.SUCCESS),
+                "transaction status");
+
+        auditRepository.insertAudit(internalId, EVENT_COMPLETED,
+                threadName(), TransactionStatus.SUCCESS.name(),
+                elapsedMs(startNanos),
+                "Deposit completed; new balance recorded");
+    }
+
+    /**
+     * Resolves the account, then locks its row. The status is checked
+     * after locking so that it reflects the current committed state.
+     */
+    private Account lockActiveAccount(String accountNumber) {
+
+        long accountId = accountRepository
+                .findByAccountNumber(accountNumber)
+                .orElseThrow(() ->
+                        new AccountNotFoundException(accountNumber))
+                .getAccountId();
+
+        Account locked = accountRepository
+                .findByIdForUpdate(accountId)
+                .orElseThrow(() ->
+                        new AccountNotFoundException(accountNumber));
+
+        if (locked.getStatus() != AccountStatus.ACTIVE) {
+            throw new AccountInactiveException(accountNumber);
+        }
+
+        return locked;
+    }
+
+    /**
+     * Records a FAILED outcome after the financial transaction has
+     * rolled back. If recording itself fails, the financial rollback
+     * still holds. The row then stays PROCESSING and needs
+     * reconciliation (KNOWN_ISSUES RISK-007).
+     */
+    private TransactionResult recordFailure(long internalId,
+                                            ValidatedTransaction transaction,
+                                            ErrorCategory category,
+                                            String reason,
+                                            long startNanos) {
+
+        long durationMs = elapsedMs(startNanos);
+
+        try {
+            outcomeTransactionTemplate.executeWithoutResult(status -> {
+                requireOneRow(transactionRepository.updateFinalStatus(
+                        internalId, TransactionStatus.FAILED),
+                        "transaction status");
+                failedTransactionRepository.insertFailure(
+                        internalId, category, reason);
+                auditRepository.insertAudit(internalId, EVENT_COMPLETED,
+                        threadName(), TransactionStatus.FAILED.name(),
+                        durationMs, reason);
+            });
+
+        } catch (RuntimeException recordingException) {
+            log.error("event=FAILURE_RECORDING_ERROR transactionId={} "
+                            + "internalId={} errorCategory={}",
+                    transaction.getTransactionId(), internalId, category,
+                    recordingException);
+        }
+
+        log.warn("event={} transactionId={} type={} status=FAILED "
+                        + "errorCategory={} reason=\"{}\" durationMs={}",
+                EVENT_COMPLETED, transaction.getTransactionId(),
+                transaction.getTransactionType(), category, reason,
+                durationMs);
+
+        return new TransactionResult(transaction.getTransactionId(),
+                TransactionStatus.FAILED, category, reason,
+                durationMs, false);
+    }
+
+    private TransactionResult duplicateResult(
+            ValidatedTransaction transaction,
+            TransactionClaimResult claim,
+            long startNanos) {
+
+        long durationMs = elapsedMs(startNanos);
+
+        TransactionResult result = switch (claim.getOutcome()) {
+
+            case DUPLICATE_CONFLICT -> new TransactionResult(
+                    transaction.getTransactionId(),
+                    TransactionStatus.REJECTED,
+                    ErrorCategory.DUPLICATE_TRANSACTION,
+                    "Transaction ID already used with different details",
+                    durationMs, true);
+
+            case DUPLICATE_IN_PROGRESS -> new TransactionResult(
+                    transaction.getTransactionId(),
+                    TransactionStatus.REJECTED,
+                    ErrorCategory.DUPLICATE_TRANSACTION,
+                    "Original transaction is still in progress",
+                    durationMs, true);
+
+            case DUPLICATE_COMPLETED -> new TransactionResult(
+                    transaction.getTransactionId(),
+                    claim.getExistingStatus(),
+                    originalErrorCategory(claim),
+                    "Duplicate request; original outcome replayed",
+                    durationMs, true);
+
+            case CLAIMED -> throw new IllegalStateException(
+                    "A claimed transaction is not a duplicate");
+        };
+
+        log.info("event=DUPLICATE_TRANSACTION transactionId={} outcome={} "
+                        + "status={}",
+                transaction.getTransactionId(), claim.getOutcome(),
+                result.getStatus());
+
+        return result;
+    }
+
+    private ErrorCategory originalErrorCategory(TransactionClaimResult claim) {
+
+        if (claim.getExistingStatus() == TransactionStatus.SUCCESS) {
+            return null;
+        }
+
+        List<FailedTransaction> failures = failedTransactionRepository
+                .findByTransactionId(claim.getInternalId());
+
+        return failures.isEmpty()
+                ? null
+                : failures.get(failures.size() - 1).getErrorCategory();
+    }
+
+    private static TransactionTemplate newTransactionTemplate(
+            PlatformTransactionManager transactionManager) {
+
+        TransactionTemplate template =
+                new TransactionTemplate(transactionManager);
+        template.setPropagationBehavior(
+                TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        template.setIsolationLevel(
+                TransactionDefinition.ISOLATION_READ_COMMITTED);
+        return template;
+    }
+
+    private static void requireOneRow(int updatedRows, String target) {
+        if (updatedRows != 1) {
+            throw new IllegalStateException(
+                    "Expected to update exactly one " + target
+                            + " row but updated " + updatedRows);
+        }
+    }
+
+    private static long elapsedMs(long startNanos) {
+        return (System.nanoTime() - startNanos) / 1_000_000L;
+    }
+
+    private static String threadName() {
+        String name = Thread.currentThread().getName();
+        return name.length() <= MAX_THREAD_NAME_LENGTH
+                ? name
+                : name.substring(0, MAX_THREAD_NAME_LENGTH);
+    }
+}

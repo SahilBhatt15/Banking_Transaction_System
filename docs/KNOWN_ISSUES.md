@@ -551,3 +551,39 @@ None. Regression: 100/100 passed. Test database empty after run.
 ### Current Blocking Issues
 
 None. Regression: 114/114 passed. Test database empty after run.
+
+---
+
+## Phase 10 - CORE-04.2 Issue Updates (2026-12-04)
+
+### RISK-004 - Failure Records Lost on Rollback
+
+- Status: RESOLVED.
+- Resolution: The claim commits first. After the financial
+  transaction rolls back, the FAILED status, failure row and audit
+  row are written in a separate transaction.
+- Verification: DepositProcessingTest. The failure and audit rows
+  exist after ACCOUNT_NOT_FOUND, ACCOUNT_INACTIVE and
+  BALANCE_LIMIT_EXCEEDED.
+
+### RISK-007 - Orphan PROCESSING Rows
+
+- Severity: MEDIUM
+- Status: OPEN
+- Description: A row can stay PROCESSING in three cases:
+  - Recording the failure outcome itself fails.
+  - The process stops between the claim and completion.
+  - The connection is lost during commit (uncertain outcome).
+- Current behaviour:
+  - Financial work is never partially applied.
+  - The failure is logged as FAILURE_RECORDING_ERROR.
+  - A retry with the same ID receives REJECTED /
+    DUPLICATE_TRANSACTION (in progress).
+- Proposed solution: A reconciliation step that inspects stale
+  PROCESSING rows and the related account state before resolving
+  them. Document it in DESIGN_NOTE.md as a known limitation if it
+  is not implemented.
+
+### Current Blocking Issues
+
+None. Regression: 128/128 passed. Test database empty after run.
