@@ -185,14 +185,11 @@ class ApiControllerTest {
     }
 
     @Test
-    void shouldReturnReportPlan() throws Exception {
-
-        when(reports.explain("failures_by_reason", Map.of()))
-                .thenReturn(List.of("HashAggregate", "Execution Time: 1.2 ms"));
+    void shouldAnswerNotFoundForUnknownUrl() throws Exception {
 
         mvc.perform(get("/api/reports/failures_by_reason/plan"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[1]").value("Execution Time: 1.2 ms"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error").value("Not found"));
     }
 
     @Test

@@ -710,3 +710,10 @@ see DESIGN_NOTE.md).
 Test total: 281 tests in `mvn test`, 0 failures, 0 skipped. Plus 1
 performance test with `mvn test -Pperformance`, passed with 100,000
 requests per run.
+
+Update: the Admin "Query plan" button was removed (ADR-029 addendum).
+The SQL EXPLAIN ANALYZE row is covered by psql and
+PERFORMANCE_ANALYSIS.md sections 9 and 10.
+Test total after this change: 280 tests in `mvn test`, 0 failures, 0 skipped.
+Unknown API URLs now answer 404 (DEVELOPMENT_PROGRESS.md, Phase 19).
+Test total: 281 tests in `mvn test`, 0 failures, 0 skipped.

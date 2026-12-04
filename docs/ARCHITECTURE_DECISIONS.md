@@ -1591,3 +1591,12 @@ by customer and by account number.
 - The five mandatory reports are unchanged; Report 6 is extra.
 - There is still no login (UI-001): the admin panel is for a local
   presentation only.
+
+### ADR-029 Addendum (2026-12-05): Query Plan Button Removed
+
+The "Query plan" button in Admin > Reports and its endpoint
+(GET /api/reports/{name}/plan, ReportQueries.explain) were removed at
+the developer's request: not needed for the presentation. EXPLAIN
+(ANALYZE, BUFFERS) for every report remains available through psql
+with -v "explain_prefix=EXPLAIN (ANALYZE, BUFFERS)", and the measured
+plans remain in PERFORMANCE_ANALYSIS.md, sections 9 and 10.

@@ -817,27 +817,6 @@ $("#report-form").addEventListener("submit", async (event) => {
     }
 });
 
-$("#report-plan").addEventListener("click", async () => {
-    const name = $("#report-name").value;
-    const query = reportQuery(name);
-    if (!query) return;
-    busy(true, "Running EXPLAIN (ANALYZE, BUFFERS)…");
-    try {
-        const lines = await api("/api/reports/" + encodeURIComponent(name) + "/plan?" + query);
-        $("#report-result").classList.remove("hidden");
-        $("#report-result").replaceChildren(
-            h("h2", null, "Query plan: " + $("#report-name").selectedOptions[0].textContent),
-            h("p", { class: "muted" }, "EXPLAIN (ANALYZE, BUFFERS) of the same SQL with the same filters. "
-                + "The query is executed to measure it; reports only read data."),
-            h("pre", { class: "plan" }, lines.join("\n")));
-    } catch (e) {
-        toast(e.message);
-    } finally {
-        busy(false);
-        $("#report-csv").disabled = !lastReport || lastReport.rows.length === 0;
-    }
-});
-
 function csvCell(value) {
     if (value === null || value === undefined) return "";
     const text = String(value);

@@ -8,6 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.Map;
 
@@ -38,6 +39,13 @@ public class ApiExceptionHandler {
     public ResponseEntity<Map<String, String>> busy(
             OperationBusyException exception) {
         return error(HttpStatus.CONFLICT, exception.getMessage());
+    }
+
+    /** An unknown URL is the caller's mistake, not a server error. */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<Map<String, String>> notFound(
+            NoResourceFoundException exception) {
+        return error(HttpStatus.NOT_FOUND, "Not found");
     }
 
     @ExceptionHandler(Exception.class)

@@ -228,9 +228,8 @@ with Ctrl+C.
   instead. The result lists each gate and links to the trace.
 - Admin (branch manager view):
   - Reports: six reports, each filterable by transaction type,
-    customer ID and account number, with "Query plan"
-    (EXPLAIN ANALYZE) and "Export CSV". The same filters work with
-    psql:
+    customer ID and account number, with "Export CSV". The same
+    filters work with psql:
     `-v filter_type=TRANSFER -v filter_customer=440 -v filter_account=BMK000100`.
   - Transaction trace: the lifecycle of one transaction, its database
     rows and its log lines, from the UI request to the commit.

@@ -1845,3 +1845,21 @@ with default VERIFIED, and the three changed constraints present.
 The browser checks were run once by script; they are not part of the
 automated test suite (UI-003). Screenshots: new-transaction.png and
 reports.png replaced; admin-trace.png and admin-controls.png added.
+
+### Phase 19 Update: Query Plan Button Removed
+
+The Admin "Query plan" button, its API endpoint and its controller
+test were removed (ADR-029 addendum). The REQUIREMENTS_CHECKLIST and
+DEVELOPMENT_PROGRESS rows above that mention it describe the state
+before this change; EXPLAIN ANALYZE evidence is now through psql only.
+Test total after this change: 280 tests in `mvn test`, 0 failures,
+0 skipped (the controller test of the removed endpoint was removed).
+
+### FIX: Unknown API URLs Answered 500
+
+Found while checking the removed endpoint: any unknown URL, for
+example the old /api/reports/{name}/plan, returned 500 "Unexpected
+server error", because the catch-all handler also caught Spring's
+NoResourceFoundException. ApiExceptionHandler now answers 404
+"Not found" for it (ApiControllerTest.shouldAnswerNotFoundForUnknownUrl).
+Test total: 281 tests in `mvn test`, 0 failures, 0 skipped.

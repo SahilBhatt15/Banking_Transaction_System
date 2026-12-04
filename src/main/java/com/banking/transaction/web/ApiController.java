@@ -134,14 +134,6 @@ public class ApiController {
         return reports.run(name, params);
     }
 
-    /** The execution plan of a report: EXPLAIN (ANALYZE, BUFFERS). */
-    @GetMapping("/reports/{name}/plan")
-    public List<String> reportPlan(
-            @PathVariable String name,
-            @RequestParam Map<String, String> params) {
-        return reports.explain(name, params);
-    }
-
     // ------------------------------------------------------------ admin
 
     /** Follows one transaction from the UI request to the database. */

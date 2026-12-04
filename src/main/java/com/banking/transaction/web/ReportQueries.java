@@ -98,17 +98,6 @@ public class ReportQueries {
         return jdbc.queryForList(sql, bind(name, params));
     }
 
-    /**
-     * The execution plan of one report, measured by running it:
-     * EXPLAIN (ANALYZE, BUFFERS), the same prefix that reports.sql uses
-     * with psql. The reports are read-only SELECT statements, so
-     * running them for the plan changes no data.
-     */
-    public List<String> explain(String name, Map<String, String> params) {
-        String sql = "EXPLAIN (ANALYZE, BUFFERS) " + sqlFor(name);
-        return jdbc.queryForList(sql, bind(name, params), String.class);
-    }
-
     private String sqlFor(String name) {
         String sql = sqlByName.get(name);
         if (sql == null) {
