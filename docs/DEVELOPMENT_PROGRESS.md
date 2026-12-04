@@ -1562,3 +1562,231 @@ AC-05 (setup and demonstration from the README) is supported by:
 - a schema created from scratch by the README steps;
 - the README quick demonstration command, executed as written in
   Phase 13.
+
+---
+
+## Phase 17 - Presentation UI (ADR-024)
+
+Date: 2026-12-05
+
+Reason: reviewers prefer a UI for the presentation.
+
+### What Was Built
+
+Backend (package com.banking.transaction.web, ui profile only):
+- ApiController: JSON API under /api.
+  - GET summary, accounts, transactions, reports.
+  - POST transactions, demo/simulation, demo/concurrent-withdrawals.
+- DashboardQueries: read-only queries for cards and tables.
+- ReportQueries: runs the five reports from database/reports.sql.
+- UiOperations: manual transaction, simulation and concurrency demo,
+  under one lock (HTTP 409 when busy).
+- ApiExceptionHandler: 400, 409 or 500 with a short message only.
+- JsonConfig: money serialized as an exact decimal string.
+- application-ui.properties:
+  - web server enabled;
+  - bound to 127.0.0.1 on port 8090;
+  - error details hidden.
+- application.properties: profile group ui -> benchmark.
+
+Frontend (src/main/resources/static, no libraries):
+- Dashboard: summary cards, integrity status, latest transactions.
+- New Transaction: form; the result explains SUCCESS, FAILED,
+  REJECTED and duplicate replay, and shows the new balances.
+- Concurrency Demo: 10,000 balance; withdrawals of 7,000 and 5,000
+  released together on two worker threads behind a start gate.
+- Simulation: reset and run with a chosen request and worker count;
+  TPS, counts, correctness checks, and a table comparing the runs in
+  the session.
+- Accounts and Transactions: search, filters, click-through.
+- Reports: the five mandatory reports with their parameters.
+
+### Tests
+
+New tests (14):
+- ApiControllerTest (7): request mapping, trimming of fields, money
+  as string, 400, 409, hidden 500 details, report list and
+  parameters.
+- ReportQueriesTest (3): all reports load without psql syntax;
+  parameter validation, including an injection attempt.
+- UiIntegrationTest (4, banking_benchmark_db):
+  - the concurrency demo, five times: exactly one success, final
+    balance 3,000 or 5,000, two different worker threads;
+  - a simulation, then queries and all five reports on real data;
+  - a manual withdrawal and its repeat: replayed, the money moved
+    once.
+
+mvn test: 247 tests, 0 failures, 0 errors, 0 skipped.
+Build duration: 24.542 seconds (final run, after the UI fixes).
+BUILD SUCCESS. Test database: 0 rows afterwards.
+
+### Manual Verification
+
+The application was started with the ui profile and checked with:
+- curl against every endpoint;
+- headless Microsoft Edge screenshots (docs/screenshots/), with
+  buttons clicked through the DevTools protocol.
+
+Results:
+- Concurrency demo, three runs: exactly one success each time; the
+  winner differed between runs.
+- Simulation, 3,000 requests with 10 workers: 1,960.8 TPS, all
+  checks passed.
+- Same transaction ID submitted twice: the second was replayed.
+- An invalid amount was REJECTED with INVALID_AMOUNT.
+
+Problems found by the screenshots and fixed:
+- Account balances in the transaction result showed
+  "[object HTMLElement]": nested arrays were flattened one level
+  only.
+- In report tables, account_number was aligned as a number, because
+  the pattern for numeric columns matched "count" inside
+  "account_number".
+- Opening a tab by URL hash did not switch the tab, and the
+  connection badge stayed at "Connecting".
+- "ATM" was displayed as "Atm".
+- Port 8080 was already used by a local Apache server, so the default
+  port became 8090.
+
+The frontend JavaScript has no automated tests. It was verified
+manually as described above.
+
+---
+
+## Phase 17.1 - Simulation: 50,000 Requests and Worker Comparison
+
+Date: 2026-12-05
+
+Reason: the first version of the Simulation tab ran one worker count
+at a time, with at most 20,000 requests. The assignment's performance
+requirement (50,000 requests, compared at 1, 5, 10 and 20 workers)
+was therefore not visible in the UI.
+
+### Changes
+
+- ui.simulation.max-requests raised to 50,000; the form defaults to
+  50,000.
+- Worker counts are checkboxes (1, 5, 10, 20, all selected by
+  default). One click runs the same procedure as the benchmark
+  command: a warm-up, then for each worker count a reset to the same
+  state and the same seeded workload.
+- The simulation runs in the background (UiOperations.startSimulation,
+  SimulationJob). POST /api/demo/simulation returns 202 at once; the
+  page polls GET /api/demo/simulation every second and shows the
+  current phase, a progress bar and each run as it completes. A page
+  refresh resumes the display.
+- The shared operation lock became a Semaphore, because the
+  background thread releases it.
+- Results:
+  - a bar chart of TPS per worker count (one series, one hue, hover
+    tooltip; the table is the accessible view);
+  - a table with time, TPS, speedup against the first run, outcome
+    counts and checks;
+  - a table of the correctness checks per run.
+
+### Tests
+
+- ApiControllerTest (+1): POST returns 202 with the worker list; GET
+  returns progress.
+- UiIntegrationTest (+2):
+  - a background run with workers 4, 1, 4: sorted and de-duplicated;
+    other operations get OperationBusyException while it runs; both
+    runs correct; the permit is released afterwards;
+  - invalid settings are refused (50,001 requests; no, 0 or 21
+    workers).
+- An assertion was corrected before commit. The first version
+  expected identical SUCCESS and REJECTED counts in every run. That
+  is not guaranteed (see the result below), so the test now checks
+  that every request is answered once and that the duplicate count
+  is identical.
+
+mvn test: 250 tests, 0 failures, 0 errors, 0 skipped.
+Build duration: 32.246 seconds. BUILD SUCCESS.
+
+### Verified Through the UI
+
+50,000 requests with 1, 5, 10 and 20 workers, started from the UI;
+152 seconds in total, including the warm-up.
+
+| Workers | Time | TPS | Success | Failed | Rejected | Checks |
+|---:|---:|---:|---:|---:|---:|---|
+| 1 | 91.3 s | 547.8 | 47,176 | 1,819 | 1,005 | PASS |
+| 5 | 25.1 s | 1,995.6 | 47,175 | 1,819 | 1,006 | PASS |
+| 10 | 18.3 s | 2,730.5 | 47,175 | 1,819 | 1,006 | PASS |
+| 20 | 15.5 s | 3,218.8 | 47,174 | 1,819 | 1,007 | PASS |
+
+Money conserved in every run: the final total was 99,205,535.11, the
+same value as in the earlier benchmark reports.
+
+SUCCESS and REJECTED differ by up to 2 between runs. This is the
+designed duplicate handling (Option A, ADR-018/ADR-020): a duplicate
+that arrives while its original is still PROCESSING is REJECTED with
+DUPLICATE_TRANSACTION instead of replaying SUCCESS. With more workers
+this happens slightly more often. SUCCESS + REJECTED is 48,181 in
+every run, and the money total is identical.
+
+### Process Note
+
+During verification a previous UI instance was still listening on
+port 8090. Stopping the background shell had not stopped the Java
+process started by Maven. The new code therefore did not start, and
+the first attempt ran against the old code. Both processes were
+identified by their command lines and stopped. The run above used
+the new code.
+
+---
+
+## Phase 18 - Reviewer Feedback: Validation, Report Filters, Automated Comparison (2026-12-05)
+
+### Feedback Addressed
+
+| Feedback | Change |
+|---|---|
+| Validation on both frontend and backend | Browser checks in the New Transaction form; the server validator is unchanged and still authoritative (ADR-025) |
+| Admin reports with filters (type, customer, account number) | Optional filters in database/reports.sql, validated in ReportQueries, shown in the Reports tab (ADR-025) |
+| 1/5/10/20 comparison as a repeatable command or test | WorkerComparisonPerformanceTest, run with `mvn test -Pperformance` (ADR-026) |
+| Exception examples: frozen account, KYC pending | No change. AccountInactiveException covers a frozen (inactive) account. KYC is not modelled; it was an example, not a requirement |
+
+### Implementation
+
+- database/reports.sql: variables filter_type, filter_customer and
+  filter_account. Empty means no filter, so earlier psql commands
+  give the same results.
+- ReportQueries: validates and binds the filters; customer_history
+  now requires a customer ID (400 instead of an empty result).
+- index.html, app.js, app.css:
+  - field-level error messages for transaction ID, account numbers
+    and amount; a transfer to the same account is caught;
+  - "Skip browser checks" option to demonstrate server-side
+    rejection;
+  - report filters shown per report, and the active filters printed
+    above the result;
+  - the default customer for reports is one with active accounts.
+- pom.xml: surefire excludes the "performance" tag by default; the
+  `performance` profile runs only that tag.
+- BenchmarkCommand.environment() is shared with the new test.
+
+### Bug Found and Fixed
+
+The first full `mvn test` failed once in
+UiIntegrationTest.concurrentWithdrawalsShouldLetExactlyOneSucceed
+with a duplicate key on accounts. The concurrency demo built its
+account number from the current millisecond, so two demos in the
+same millisecond collided. Account numbers now come from a strictly
+increasing millisecond counter. The next full run passed.
+
+### Verification
+
+| Check | Result |
+|---|---|
+| `mvn test` | 256 tests, 0 failures, 0 errors, 0 skipped (31.3 s); the performance test is not included |
+| `mvn test -Pperformance` | 1 test, passed, 138.7 s; results in PERFORMANCE_ANALYSIS.md section 12 |
+| New report filter tests (ReportQueriesIntegrationTest) | 5 tests with exact expected rows on controlled data |
+| psql with filters | Report 3 for one customer, TRANSFER: 376 transactions, 911,997.92, equal to a direct query |
+| API with invalid filters | 400 for an unknown type, a missing customer for Report 5, and a non-numeric customer |
+| Browser checks (headless Edge) | 14 validation cases gave the expected message; an invalid form sent no request; with checks skipped the server returned REJECTED (Invalid amount) |
+| Browser, Reports tab | Filters shown per report; Report 1 with TRANSFER and one customer returned only that customer's accounts |
+
+The browser checks were run once by script; they are not part of the
+automated test suite (UI-003). Screenshots new-transaction.png and
+reports.png were replaced with the new screens.

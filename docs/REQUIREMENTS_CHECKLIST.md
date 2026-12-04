@@ -628,3 +628,49 @@ item has execution evidence:
   verified by CompletionTimestampTest).
 - The remaining known limitation is RISK-007, accepted and documented.
 - Regression: 233 tests, 0 failures, 0 skipped.
+
+---
+
+## Phase 17 - Presentation UI Traceability (2026-12-05)
+
+The assignment does not require a UI. This was added for the
+presentation (ADR-024).
+
+| Item | Evidence |
+|---|---|
+| Transactions from a form use the same service layer | UiIntegrationTest: manual withdrawal and replay |
+| Mandatory concurrency scenario shown live | Concurrency Demo tab; UiIntegrationTest, 5 runs |
+| Simulation with correctness checks | Simulation tab; BenchmarkRunner.runOnce |
+| Five mandatory reports | Reports tab; SQL from database/reports.sql |
+| Development and test data untouched | ui profile uses banking_benchmark_db only |
+| No internal details in error responses | ApiControllerTest.shouldHideInternalErrorDetails |
+
+Test total: 247 tests, 0 failures, 0 skipped.
+
+### Phase 17.1 Update (2026-12-05)
+
+| Item | Evidence |
+|---|---|
+| PERF: 50,000 requests at 1, 5, 10 and 20 workers, from the UI | Simulation tab; DEVELOPMENT_PROGRESS.md, Phase 17.1 |
+| Correctness after every run | Money conserved, 0 negative balances, 0 PROCESSING, 0 errors in all four runs |
+
+Test total: 250 tests, 0 failures, 0 skipped.
+
+## Phase 18 - Reviewer Feedback Traceability (2026-12-05)
+
+| Feedback item | Evidence |
+|---|---|
+| UI to submit deposit, withdrawal and transfer | New Transaction tab (Phase 17) |
+| Frontend validation | app.js validateTransaction; checked in headless Edge (DEVELOPMENT_PROGRESS.md, Phase 18) |
+| Backend validation | TransactionRequestValidator and its tests (unchanged); "Skip browser checks" shows a server REJECTED |
+| Admin section with the five reports | Reports tab |
+| Report filter: transaction type | ReportQueriesIntegrationTest.topAccountsShouldFilterByTypeCustomerAndAccount, failuresShouldFilterByTypeCustomerAndAccount, thresholdShouldFilterByTypeAndCustomer, customerHistoryShouldFilterByTypeAndAccount |
+| Report filter: customer | Same tests, and dailyAmountsShouldFilterByAccountAndCustomer |
+| Report filter: account number | Same tests |
+| Filter input validated | ReportQueriesTest.shouldRejectUnknownReportAndInvalidParameters, shouldBindFilters |
+| UI work does not weaken transaction correctness | UI calls the same service layer; full suite passes; Concurrency Demo exactly-one-success test |
+| 1/5/10/20 comparison as an automated test | WorkerComparisonPerformanceTest; `mvn test -Pperformance` passed (PERFORMANCE_ANALYSIS.md, section 12) |
+| Exception for a frozen account | AccountInactiveException (ACCOUNT_INACTIVE); KYC not modelled, not required |
+
+Test total: 256 tests in `mvn test`, 0 failures, 0 skipped. Plus 1
+performance test with `mvn test -Pperformance`, passed.

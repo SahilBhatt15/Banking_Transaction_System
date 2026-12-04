@@ -1242,3 +1242,204 @@ A review against section 6.4 found three gaps:
     appear.
   - Mutation check: putting the reason back into the FAILED log made
     the test fail.
+
+---
+
+## ADR-024: Local Presentation UI
+
+Date: 2026-12-05
+
+Status: ACCEPTED - Requested by the developer, because reviewers
+prefer a UI for the presentation. ADR-016 deferred a frontend until
+the mandatory requirements were verified; that was completed in
+Phase 16.
+
+### Problem
+
+The system is a console application. Its behaviour (concurrency,
+idempotency, failures, throughput, reports) is visible only through
+logs, test output and SQL. A presentation needs a visual way to
+start transactions and show the outcome.
+
+### Decision
+
+- One new dependency: spring-boot-starter-web. No template engine,
+  no JavaScript framework, no CDN. The page is plain HTML, CSS and
+  JavaScript in src/main/resources/static, so it also works offline.
+- The web server starts only in the new ui profile. Every other
+  profile keeps spring.main.web-application-type=none, and all web
+  classes are annotated @Profile("ui").
+- The ui profile group also activates the benchmark profile, so the
+  UI runs on banking_benchmark_db. banking_db and banking_test_db are
+  never used by the UI.
+- The UI is a thin layer. Every transaction goes through
+  TransactionProcessingService::processRequest, with the same
+  validation, idempotency, locking and audit as the tests and the
+  benchmark. The simulation reuses BenchmarkRunner.runOnce and its
+  correctness checks.
+- The reports run the SQL from database/reports.sql, so psql, the
+  integration test and the UI share one copy of each query. User
+  input is validated and bound as a parameter, never concatenated.
+- Operations that change data (simulation, concurrency demo, manual
+  transaction) share one lock. A second request while one runs gets
+  HTTP 409. This keeps the simulation's money-conservation check
+  valid.
+- Security for local use:
+  - The server listens on 127.0.0.1 only; there is no login.
+  - Error responses contain a short message only; stack traces and
+    SQL stay in the server log.
+  - Money is sent as an exact decimal string, never as a JSON number.
+  - The page inserts data with textContent only, never as HTML.
+- Default port 8090, because 8080 is often used by other local
+  servers.
+
+### Alternatives
+
+- Thymeleaf server-side pages: a second dependency and a template
+  language, for no benefit here.
+- A React or Angular frontend: a Node.js build and many dependencies.
+- A separate demo database: more setup for reviewers. The benchmark
+  database is already isolated and resettable.
+
+### Consequences
+
+- The presentation shows the mandatory concurrency scenario, the
+  simulation with correctness checks, and the five reports.
+- Opening the UI does not change data. A simulation resets
+  banking_benchmark_db, after a confirmation in the browser.
+- Not suitable for deployment as it is: no authentication, no HTTPS,
+  local only. Accepted for an educational presentation (UI-001).
+
+### ADR-024 Addendum (2026-12-05): Background Simulation
+
+- A simulation of 50,000 requests with 1, 5, 10 and 20 workers takes
+  about 2.5 minutes. It runs on a single background thread and the
+  browser polls its progress, instead of holding one HTTP request
+  open for minutes.
+- At most one simulation runs at a time. It holds the shared operation
+  permit until it ends, so no other change can disturb its
+  money-conservation check.
+- Only the latest simulation is kept, in memory. Its results are not
+  written to a file; the benchmark command still writes the Markdown
+  report.
+
+---
+
+## ADR-025: Report Filters and Two-Layer Input Validation
+
+**Date:** 2026-12-05
+**Status:** Accepted
+
+### Context
+
+Reviewer feedback for the presentation asked for:
+
+- validation on both the frontend and the backend for deposit,
+  withdrawal and transfer;
+- an admin view of the five mandatory reports with filters such as
+  transaction type, customer and account number.
+
+### Decision
+
+Report filters:
+
+- database/reports.sql gains three optional psql variables:
+  filter_type, filter_customer and filter_account. Empty means no
+  filter, so every existing psql command and test result is
+  unchanged.
+- The UI reads the same file, so psql and the UI still run identical
+  SQL. ReportQueries validates each filter before binding it:
+  - transaction_type must be DEPOSIT, WITHDRAWAL or TRANSFER;
+  - customer_id must be a positive number;
+  - account_number must be at most 30 characters, without control
+    characters.
+- All values are bound as parameters; none is concatenated into SQL.
+- How each report applies a filter:
+  - Reports 1 and 4 (per-account rankings) filter the ranked
+    accounts; the type filter limits which transactions are counted.
+  - Reports 2 and 3 filter transactions by their requested account
+    numbers. These are stored for every SUCCESS and FAILED row, and
+    for REJECTED rows that had an account number.
+  - Report 5 already selects one customer. The account filter narrows
+    it to one of the customer's accounts, so DEBIT and CREDIT are
+    relative to that account.
+- customer_history now requires a customer ID in the UI API. Before,
+  a missing ID silently returned an empty result.
+
+Input validation:
+
+- The browser checks required fields, length limits, the amount
+  format (positive, at most two decimal places, within the supported
+  limit) and that a transfer uses two different accounts. Messages
+  appear next to the field; nothing is sent until they are fixed.
+- The amount limit is compared as a decimal string, never as a
+  floating-point number.
+- The server (TransactionRequestValidator) still validates every
+  request. The browser checks only improve feedback; they are not
+  trusted.
+- A "Skip browser checks" option sends the input unchanged, so the
+  server-side REJECTED outcome can be shown in a presentation.
+
+### Consequences
+
+- Business rules exist in two places for input format. The server
+  copy is authoritative; a divergence can only make the browser
+  stricter or looser, never let invalid data in.
+- The browser checks have no automated tests (see UI-003 in
+  KNOWN_ISSUES.md). They were checked manually in a browser.
+- Business conditions that need the database (unknown, inactive or
+  frozen account, insufficient balance) are reported by the server
+  only. AccountInactiveException covers a frozen account. KYC status
+  is not modelled; it was an example in the feedback, not a
+  requirement.
+
+---
+
+## ADR-026: Worker Comparison as an Automated Test
+
+**Date:** 2026-12-05
+**Status:** Accepted
+
+### Context
+
+The 1/5/10/20-worker comparison could be run through the benchmark
+command or the UI. Reviewer feedback asked for it to be runnable as a
+repeatable automated command or test.
+
+### Decision
+
+- WorkerComparisonPerformanceTest runs the benchmark session with the
+  settings in application-benchmark.properties: 50,000 seeded
+  requests, 1, 5, 10 and 20 workers, each run from the same reset
+  starting state.
+- It is a JUnit test tagged "performance". The default `mvn test`
+  excludes the tag (it takes about three minutes); the Maven profile
+  `performance` runs only that tag:
+
+      mvn test -Pperformance
+
+- Assertions for every run:
+  - money conserved, no negative balance, no PROCESSING row;
+  - every one of the 50,000 requests answered exactly once
+    (SUCCESS + FAILED + REJECTED = requests), no execution error;
+  - the same number of duplicate requests and the same starting
+    total as the first run, so the workload is identical.
+- Throughput depends on the machine, so the only performance
+  assertion is that the last (largest) worker count is faster than
+  the first. Exact TPS values are written to a Markdown report in
+  target/performance-results/, in the same format as the benchmark
+  command's report.
+- Like the other benchmark tests, it runs only when
+  BANKING_BENCHMARK_DB_PASSWORD is set and resets
+  banking_benchmark_db by design.
+- BenchmarkCommand.environment() became a package-level static method
+  so that the test and the command describe the environment the same
+  way.
+
+### Consequences
+
+- A reviewer can repeat the comparison with one command and get a
+  pass or fail result plus the measured figures.
+- No fixed TPS threshold is asserted, so the test does not fail on a
+  slower machine. A real slowdown is visible in the report, not in
+  the test result.

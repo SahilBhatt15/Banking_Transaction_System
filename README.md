@@ -26,7 +26,7 @@ docs/PERFORMANCE_ANALYSIS.md.
 
 | Item | Result |
 |---|---|
-| Automated tests | 233 tests, 0 failures, 0 skipped |
+| Automated tests | 256 tests, 0 failures, 0 skipped (plus the performance test, run separately) |
 | Mandatory scenario (10,000 balance; withdrawals of 7,000 and 5,000 at the same time) | Exactly one succeeds, in 20 of 20 repetitions |
 | Benchmark, 50,000 requests per run | 639 TPS with 1 worker; 2,163 with 5; 3,131 with 10; 3,406 with 20 |
 | Correctness under load | Money conserved, 0 negative balances, 0 PROCESSING rows, in all four runs |
@@ -36,7 +36,8 @@ docs/PERFORMANCE_ANALYSIS.md.
 | Technology | Purpose |
 |---|---|
 | Java 21 LTS | Core application development |
-| Spring Boot 3.5 (non-web) | Application framework |
+| Spring Boot 3.5 | Application framework; a web server runs only in the ui profile |
+| HTML, CSS, JavaScript | Local presentation UI; no framework, no CDN |
 | Apache Maven | Dependency and build management |
 | PostgreSQL 17.12 | Relational database |
 | Spring JDBC (JdbcTemplate) | Database access; no JPA |
@@ -54,7 +55,8 @@ docs/PERFORMANCE_ANALYSIS.md.
 | [docs/ARCHITECTURE_DIAGRAM.md](docs/ARCHITECTURE_DIAGRAM.md) | Component, sequence and environment diagrams |
 | [docs/ER_DIAGRAM.png](docs/ER_DIAGRAM.png) | Entity relationship diagram |
 | [docs/PERFORMANCE_ANALYSIS.md](docs/PERFORMANCE_ANALYSIS.md) | Benchmark results, throughput analysis, query plans |
-| [docs/ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md) | Architecture decision records ADR-001 to ADR-023 |
+| [docs/ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md) | Architecture decision records ADR-001 to ADR-026 |
+| [docs/screenshots/](docs/screenshots/) | Screenshots of the presentation UI |
 | [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) | Risks and their status |
 | [docs/REQUIREMENTS_CHECKLIST.md](docs/REQUIREMENTS_CHECKLIST.md) | Requirement traceability |
 | [samples/logs/](samples/logs/) | Genuine structured log samples |
@@ -75,7 +77,10 @@ src/main/java/com/banking/transaction/
   concurrency/       Bounded executor with blocking backpressure
   simulator/         Seeded, reproducible workload generator
   benchmark/         Benchmark runner, reset guard, report writer
+  web/               JSON API for the presentation UI (ui profile only)
   util/              Constants and log masking
+src/main/resources/static/
+                     Presentation UI: index.html, app.css, app.js
 benchmark-results/   Measured benchmark, report and EXPLAIN output
 samples/logs/        Sample structured logs
 ```
@@ -100,8 +105,9 @@ samples/logs/        Sample structured logs
   repeat gets REJECTED / DUPLICATE_TRANSACTION.
 - A rejected request does not reserve its transaction ID, so a
   corrected request may reuse it (ADR-020).
-- Requests come from the seeded simulator. A REST API is out of scope
-  (ADR-016).
+- Requests come from the seeded simulator, or from the local
+  presentation UI (ADR-024). The UI is for local use only: it has no
+  login and listens on 127.0.0.1.
 - All customer and account data is synthetic.
 
 ## Setup
@@ -171,6 +177,54 @@ mvn test
 - BenchmarkRunnerIntegrationTest runs only when
   BANKING_BENCHMARK_DB_PASSWORD is set; otherwise it is reported as
   skipped. It resets banking_benchmark_db by design.
+
+### Performance comparison as a test (about 2.5 minutes)
+
+```powershell
+mvn test -Pperformance
+```
+
+- Runs only WorkerComparisonPerformanceTest: 50,000 requests with 1,
+  5, 10 and 20 workers, the same settings as the full benchmark.
+- Fails if any run loses money, leaves a negative balance or a
+  PROCESSING row, answers a request more or less than once, or if
+  20 workers are not faster than 1.
+- Writes the measured figures to target/performance-results/.
+- Needs BANKING_BENCHMARK_DB_PASSWORD; resets banking_benchmark_db.
+  Plain `mvn test` does not include it.
+
+### Presentation UI
+
+```powershell
+mvn spring-boot:run "-Dspring-boot.run.profiles=ui"
+```
+
+Then open http://127.0.0.1:8090 in a browser. Stop the application
+with Ctrl+C.
+
+- Needs BANKING_BENCHMARK_DB_PASSWORD. The UI uses
+  banking_benchmark_db only.
+- On first use, open Simulation and run one: it creates 1,000
+  accounts and processes a seeded workload.
+- Simulation runs 50,000 requests with 1, 5, 10 and 20 worker threads
+  (about 2.5 minutes) and shows TPS, speedup and the correctness
+  checks of every run. Fewer requests or worker counts can be chosen
+  for a quicker demonstration.
+- Tabs: Dashboard, New Transaction, Concurrency Demo, Simulation,
+  Accounts, Transactions, Reports.
+- New Transaction checks input in the browser first (required fields,
+  amount format, different transfer accounts). The server validates
+  every request again. Tick "Skip browser checks" to see the server
+  reject invalid input.
+- Reports can be filtered by transaction type, customer ID and
+  account number. The same filters work with psql:
+  `-v filter_type=TRANSFER -v filter_customer=440 -v filter_account=BMK000100`.
+- If port 8090 is in use, add `--server.port=8095` to the arguments:
+  `"-Dspring-boot.run.arguments=--server.port=8095"`.
+
+![Simulation: 50,000 requests with 1, 5, 10 and 20 workers](docs/screenshots/simulation.png)
+
+![Concurrency demo](docs/screenshots/concurrency-demo.png)
 
 ### Quick demonstration (under a minute, including startup)
 

@@ -717,3 +717,96 @@ None.
 | RISK-007: orphan PROCESSING rows | ACCEPTED, documented limitation |
 | DOC-001: stale document headers | OPEN, LOW |
 | Benchmark run-to-run variation | ACCEPTED, documented |
+
+---
+
+## Phase 17 - Presentation UI Issues (2026-12-05)
+
+### UI-001 - The UI Has No Authentication
+
+- Status: ACCEPTED, documented limitation.
+- Anyone who can open the page can submit transactions and reset
+  banking_benchmark_db.
+- Mitigation: the server listens on 127.0.0.1 only, so it cannot be
+  reached from other machines, and it only uses the benchmark
+  database.
+- A deployment would need authentication, HTTPS and CSRF protection.
+
+### UI-002 - A Simulation Resets the Benchmark Database
+
+- Status: ACCEPTED, by design.
+- The same reset is used by the benchmark command, so every run
+  starts from the same state.
+- The browser asks for confirmation first.
+- Data entered manually in the UI is removed by the next simulation.
+
+### UI-003 - Frontend Has No Automated Tests
+
+- Status: OPEN, LOW.
+- The API is covered by ApiControllerTest and UiIntegrationTest.
+- The JavaScript was verified manually with screenshots; see
+  DEVELOPMENT_PROGRESS.md, Phase 17.
+
+### Open Items
+
+| Item | Status |
+|---|---|
+| RISK-007: orphan PROCESSING rows | ACCEPTED, documented limitation |
+| DOC-001: stale document headers | OPEN, LOW |
+| Benchmark run-to-run variation | ACCEPTED, documented |
+| UI-001: no authentication (local only) | ACCEPTED, documented limitation |
+| UI-002: simulation resets benchmark data | ACCEPTED, by design |
+| UI-003: no automated frontend tests | OPEN, LOW |
+
+---
+
+## Phase 18 - Reviewer Feedback Changes (2026-12-05)
+
+### UI-004: Input Rules Exist in Two Places
+
+**Severity:** LOW
+**Status:** ACCEPTED
+
+The browser repeats the format rules of TransactionRequestValidator
+(required fields, lengths, amount format and limit, different
+transfer accounts). If the two copies diverge, the browser may accept
+or refuse input that the server treats differently. Data stays safe:
+the server validates every request. A change to the validator must be
+copied to app.js (validateTransaction).
+
+### UI-003 Update
+
+The browser validation was checked once with a script in headless
+Edge (DEVELOPMENT_PROGRESS.md, Phase 18). It is still not part of
+`mvn test`; UI-003 stays OPEN.
+
+### PERF-001: Performance Test Duration
+
+**Severity:** LOW
+**Status:** ACCEPTED
+
+WorkerComparisonPerformanceTest takes about 2.5 minutes and resets
+banking_benchmark_db. It is therefore excluded from `mvn test` and
+runs only with `mvn test -Pperformance`. It asserts no fixed TPS
+value, so it detects correctness problems, not small slowdowns.
+
+### FIX: Concurrency Demo Account Number Collision
+
+**Status:** FIXED
+
+Two concurrency demos in the same millisecond received the same
+account number and failed with a duplicate key. Found by `mvn test`;
+fixed with a strictly increasing counter.
+
+### Open Items
+
+| Item | Status |
+|---|---|
+| RISK-007: orphan PROCESSING rows | ACCEPTED, documented limitation |
+| DOC-001: stale document headers | OPEN, LOW |
+| Benchmark run-to-run variation | ACCEPTED, documented |
+| UI-001: no authentication (local only) | ACCEPTED, documented limitation |
+| UI-002: simulation resets benchmark data | ACCEPTED, by design |
+| UI-003: no automated frontend tests | OPEN, LOW |
+| UI-004: input rules in two places | ACCEPTED, server is authoritative |
+| PERF-001: performance test excluded from default run | ACCEPTED, by design |

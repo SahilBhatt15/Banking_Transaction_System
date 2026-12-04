@@ -249,6 +249,123 @@ class ReportQueriesIntegrationTest extends ProcessingIntegrationTestSupport {
         assertEquals(b1, rows.get(3).get("destination_account"));
     }
 
+    // ---------------------------------------------------------------
+    // Optional filters (ADR-025). Empty filters are covered by every
+    // test above, which must keep their results unchanged.
+
+    @Test
+    void topAccountsShouldFilterByTypeCustomerAndAccount() {
+
+        // Transfers only: A1 out 300 + 400; B1 in 400, out 50;
+        // A2 in 300 + 50.
+        List<Map<String, Object>> transfers = mine(runReport(
+                "top_accounts_by_volume", Map.of("filter_type", "TRANSFER")));
+        assertEquals(List.of(a1, b1, a2), accountNumbers(transfers));
+        assertRow(transfers.get(0), 2, "700.00");
+
+        List<Map<String, Object>> other = runReport("top_accounts_by_volume",
+                Map.of("filter_customer", String.valueOf(otherCustomerId)));
+        assertEquals(List.of(b1), accountNumbers(other));
+
+        List<Map<String, Object>> deposits = runReport("top_accounts_by_volume",
+                Map.of("filter_type", "DEPOSIT", "filter_account", a1));
+        assertEquals(List.of(a1), accountNumbers(deposits));
+        assertRow(deposits.get(0), 1, "1000.00");
+    }
+
+    @Test
+    void failuresShouldFilterByTypeCustomerAndAccount() {
+
+        Map<String, Long> byAccount = counts(runReport("failures_by_reason",
+                Map.of("filter_account", a2)));
+        assertEquals(Map.of("INSUFFICIENT_BALANCE/FAILED", 1L), byAccount);
+
+        // The REJECTED request kept its requested account number.
+        Map<String, Long> byCustomer = counts(runReport("failures_by_reason",
+                Map.of("filter_customer", String.valueOf(customerId))));
+        assertEquals(Map.of(
+                "INSUFFICIENT_BALANCE/FAILED", 1L,
+                "ACCOUNT_INACTIVE/FAILED", 1L,
+                "INVALID_AMOUNT/REJECTED", 1L), byCustomer);
+
+        Map<String, Long> deposits = counts(runReport("failures_by_reason",
+                Map.of("filter_type", "DEPOSIT",
+                        "filter_customer", String.valueOf(customerId))));
+        assertEquals(Map.of("ACCOUNT_INACTIVE/FAILED", 1L), deposits);
+
+        assertTrue(runReport("failures_by_reason",
+                Map.of("filter_customer", String.valueOf(otherCustomerId)))
+                .isEmpty(), "The other customer had no failures");
+    }
+
+    @Test
+    void dailyAmountsShouldFilterByAccountAndCustomer() {
+
+        List<Map<String, Object>> b1Rows = runReport("daily_amount_by_type",
+                Map.of("filter_account", b1));
+        assertEquals(1, b1Rows.size());
+        assertEquals("TRANSFER", b1Rows.get(0).get("transaction_type"));
+        assertEquals(2L, ((Number) b1Rows.get(0).get("transaction_count"))
+                .longValue());
+        assertEquals(0, new BigDecimal("450.00")
+                .compareTo((BigDecimal) b1Rows.get(0).get("total_amount")));
+
+        List<Map<String, Object>> withdrawals = runReport(
+                "daily_amount_by_type",
+                Map.of("filter_type", "WITHDRAWAL",
+                        "filter_customer", String.valueOf(customerId)));
+        assertEquals(1, withdrawals.size());
+        assertEquals(0, new BigDecimal("200.00")
+                .compareTo((BigDecimal) withdrawals.get(0).get("total_amount")));
+    }
+
+    @Test
+    void thresholdShouldFilterByTypeAndCustomer() {
+
+        // Transfers only: A1, A2 and B1 each have 2 legs.
+        assertEquals(List.of(a1, a2, b1), accountNumbers(mine(runReport(
+                "accounts_above_threshold",
+                Map.of("min_transactions", 1, "filter_type", "TRANSFER")))));
+
+        assertEquals(List.of(b1), accountNumbers(runReport(
+                "accounts_above_threshold",
+                Map.of("min_transactions", 1,
+                        "filter_customer", String.valueOf(otherCustomerId)))));
+    }
+
+    @Test
+    void customerHistoryShouldFilterByTypeAndAccount() {
+
+        List<Map<String, Object>> transfers = runReport("customer_history",
+                Map.of("customer_id", customerId, "filter_type", "TRANSFER"));
+        assertEquals(3, transfers.size());
+        assertHistory(transfers.get(0), txId("T1"), "SUCCESS", "INTERNAL", null);
+
+        // Narrowed to A1, the internal transfer T1 is a DEBIT of A1.
+        List<Map<String, Object>> a1Transfers = runReport("customer_history",
+                Map.of("customer_id", customerId, "filter_type", "TRANSFER",
+                        "filter_account", a1));
+        assertEquals(2, a1Transfers.size());
+        assertHistory(a1Transfers.get(0), txId("T1"), "SUCCESS", "DEBIT", null);
+        assertHistory(a1Transfers.get(1), txId("T2"), "SUCCESS", "DEBIT", null);
+
+        List<Map<String, Object>> a3Rows = runReport("customer_history",
+                Map.of("customer_id", customerId, "filter_account", a3));
+        assertEquals(1, a3Rows.size());
+        assertHistory(a3Rows.get(0), txId("D2"), "FAILED", "CREDIT",
+                "ACCOUNT_INACTIVE");
+    }
+
+    private static Map<String, Long> counts(List<Map<String, Object>> rows) {
+        Map<String, Long> result = new HashMap<>();
+        for (Map<String, Object> row : rows) {
+            result.put(row.get("error_category") + "/"
+                            + row.get("transaction_status"),
+                    ((Number) row.get("failure_count")).longValue());
+        }
+        return result;
+    }
+
     @Test
     void customerHistoryShouldShowOtherCustomerSideOnly() {
 
@@ -270,6 +387,9 @@ class ReportQueriesIntegrationTest extends ProcessingIntegrationTestSupport {
         all.put("customer_id", 0L);
         all.put("from_date", "");
         all.put("to_date", "");
+        all.put("filter_type", "");
+        all.put("filter_customer", "");
+        all.put("filter_account", "");
         all.putAll(params);
 
         return named.queryForList(reportSql(name), all);

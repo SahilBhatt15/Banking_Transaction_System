@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Banking Transaction Processing System</title>
+    <link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<header class="topbar">
+    <div class="brand">
+        <div class="logo" aria-hidden="true">BT</div>
+        <div>
+            <div class="brand-title">Banking Transaction Processing System</div>
+            <div class="brand-sub">Multi-threaded processing &middot; PostgreSQL &middot; Spring Boot</div>
+        </div>
+    </div>
+    <div class="db-badge" id="db-badge">Connecting&hellip;</div>
+</header>
+
+<nav class="tabs" id="tabs">
+    <button data-tab="dashboard" class="active">Dashboard</button>
+    <button data-tab="new-transaction">New Transaction</button>
+    <button data-tab="concurrency">Concurrency Demo</button>
+    <button data-tab="simulation">Simulation</button>
+    <button data-tab="accounts">Accounts</button>
+    <button data-tab="transactions">Transactions</button>
+    <button data-tab="reports">Reports</button>
+</nav>
+
+<main>
+
+    <!-- Dashboard -->
+    <section id="dashboard" class="tab-panel active">
+        <div class="section-head">
+            <h1>Dashboard</h1>
+            <button class="btn secondary" id="refresh-dashboard">Refresh</button>
+        </div>
+        <div id="empty-hint" class="notice hidden">
+            The database has no accounts yet. Open <b>Simulation</b> and run one
+            to create 1,000 accounts and process a seeded workload.
+        </div>
+        <div class="cards" id="summary-cards"></div>
+        <div class="panel">
+            <div class="panel-head">
+                <h2>Latest transactions</h2>
+                <button class="link" data-goto="transactions">View all</button>
+            </div>
+            <div id="recent-transactions"></div>
+        </div>
+    </section>
+
+    <!-- New transaction -->
+    <section id="new-transaction" class="tab-panel">
+        <div class="section-head"><h1>New Transaction</h1></div>
+        <div class="two-col">
+            <form class="panel form" id="txn-form" autocomplete="off" novalidate>
+                <label>Transaction type
+                    <select name="transactionType" id="txn-type">
+                        <option value="DEPOSIT">Deposit</option>
+                        <option value="WITHDRAWAL">Withdrawal</option>
+                        <option value="TRANSFER" selected>Transfer</option>
+                    </select>
+                </label>
+                <label id="source-field">Source account
+                    <input name="sourceAccountNumber" list="account-options" placeholder="e.g. BMK000100" maxlength="30">
+                    <span class="field-error" data-error-for="sourceAccountNumber"></span>
+                </label>
+                <label id="destination-field">Destination account
+                    <input name="destinationAccountNumber" list="account-options" placeholder="e.g. BMK000200" maxlength="30">
+                    <span class="field-error" data-error-for="destinationAccountNumber"></span>
+                </label>
+                <label>Amount (INR)
+                    <input name="amount" placeholder="e.g. 2500.00" inputmode="decimal">
+                    <span class="field-error" data-error-for="amount"></span>
+                </label>
+                <label>Channel
+                    <select name="channel">
+                        <option value="INTERNET_BANKING">Internet banking</option>
+                        <option value="MOBILE_BANKING">Mobile banking</option>
+                        <option value="ATM">ATM</option>
+                        <option value="BRANCH">Branch</option>
+                    </select>
+                </label>
+                <label>Transaction ID
+                    <span class="inline">
+                        <input name="transactionId" id="txn-id" maxlength="100">
+                        <button type="button" class="btn secondary" id="new-id">New ID</button>
+                    </span>
+                    <span class="field-error" data-error-for="transactionId"></span>
+                </label>
+                <p class="hint">Keep the same ID and submit again to see idempotency:
+                    the money moves only once.</p>
+                <label class="check">
+                    <input type="checkbox" id="skip-browser-checks">
+                    Skip browser checks (to show the server-side validation)
+                </label>
+                <div class="actions">
+                    <button type="submit" class="btn primary">Submit transaction</button>
+                </div>
+            </form>
+            <div class="panel" id="txn-result">
+                <h2>Result</h2>
+                <p class="muted">Submit a transaction to see how the system handles it.</p>
+            </div>
+        </div>
+        <datalist id="account-options"></datalist>
+    </section>
+
+    <!-- Concurrency demo -->
+    <section id="concurrency" class="tab-panel">
+        <div class="section-head"><h1>Concurrency Demo</h1></div>
+        <div class="panel">
+            <p>A new account is created with a balance of <b>&#8377;10,000.00</b>.
+                Two withdrawals, <b>&#8377;7,000.00</b> and <b>&#8377;5,000.00</b>,
+                are released at the same moment on two worker threads.</p>
+            <p>Together they exceed the balance, so exactly one must succeed and the
+                balance must never go negative. Row-level locking
+                (<code>SELECT &hellip; FOR UPDATE</code>) makes the second withdrawal wait
+                and then see the updated balance.</p>
+            <div class="actions">
+                <button class="btn primary" id="run-concurrency">Run scenario</button>
+            </div>
+        </div>
+        <div id="concurrency-result"></div>
+    </section>
+
+    <!-- Simulation -->
+    <section id="simulation" class="tab-panel">
+        <div class="section-head"><h1>Simulation</h1></div>
+        <div class="panel">
+            <p>Processes a seeded workload of deposits, withdrawals, transfers, invalid
+                requests and duplicates, once for each selected worker count. Before every
+                run <code>banking_benchmark_db</code> is reset to the same 1,000 accounts and
+                the same workload is replayed, so the runs differ only in the number of
+                threads. A short warm-up run comes first and is not measured.</p>
+            <form class="form row" id="sim-form">
+                <label>Requests per run
+                    <input name="requests" type="number" min="1" max="50000" value="50000">
+                </label>
+                <fieldset class="worker-choice">
+                    <legend>Worker threads</legend>
+                    <label><input type="checkbox" name="workers" value="1" checked> 1</label>
+                    <label><input type="checkbox" name="workers" value="5" checked> 5</label>
+                    <label><input type="checkbox" name="workers" value="10" checked> 10</label>
+                    <label><input type="checkbox" name="workers" value="20" checked> 20</label>
+                </fieldset>
+                <div class="actions">
+                    <button type="submit" class="btn primary" id="sim-start">Reset and run</button>
+                </div>
+            </form>
+            <p class="hint">50,000 requests with 1, 5, 10 and 20 workers takes about 2 to 3 minutes.
+                Progress is shown below; the page can be refreshed.</p>
+        </div>
+
+        <div class="panel hidden" id="sim-progress">
+            <div class="panel-head">
+                <h2 id="sim-phase">Starting</h2>
+                <span class="muted" id="sim-elapsed"></span>
+            </div>
+            <div class="progress"><div class="progress-bar" id="sim-bar"></div></div>
+        </div>
+
+        <div id="sim-verdict"></div>
+
+        <div class="panel hidden" id="sim-chart-panel">
+            <h2>Throughput by worker threads (transactions per second)</h2>
+            <div class="bar-chart" id="sim-chart" role="img"
+                 aria-label="Throughput by worker threads; values are in the table below"></div>
+        </div>
+
+        <div class="panel hidden" id="sim-table-panel">
+            <h2>Results per run</h2>
+            <div id="sim-table"></div>
+            <h2 class="spaced">Correctness checks per run</h2>
+            <div id="sim-checks"></div>
+        </div>
+    </section>
+
+    <!-- Accounts -->
+    <section id="accounts" class="tab-panel">
+        <div class="section-head">
+            <h1>Accounts</h1>
+            <form class="search" id="account-search">
+                <input name="prefix" placeholder="Account number starts with&hellip;">
+                <button class="btn secondary">Search</button>
+            </form>
+        </div>
+        <p class="muted">Showing up to 100 accounts. Select an account to see its transactions.</p>
+        <div class="panel" id="account-table"></div>
+    </section>
+
+    <!-- Transactions -->
+    <section id="transactions" class="tab-panel">
+        <div class="section-head">
+            <h1>Transactions</h1>
+            <form class="search" id="txn-filter">
+                <select name="status">
+                    <option value="">All statuses</option>
+                    <option>SUCCESS</option>
+                    <option>FAILED</option>
+                    <option>REJECTED</option>
+                    <option>PROCESSING</option>
+                </select>
+                <input name="account" placeholder="Account number">
+                <button class="btn secondary">Filter</button>
+            </form>
+        </div>
+        <p class="muted">Latest 100 matching transactions, newest first.</p>
+        <div class="panel" id="txn-table"></div>
+    </section>
+
+    <!-- Reports -->
+    <section id="reports" class="tab-panel">
+        <div class="section-head"><h1>Reports</h1></div>
+        <div class="panel">
+            <p class="muted">The five mandatory reports. The SQL is read from
+                <code>database/reports.sql</code>, the same file used with psql.</p>
+            <form class="form row" id="report-form">
+                <label>Report
+                    <select name="name" id="report-name"></select>
+                </label>
+                <label class="param hidden" data-for="accounts_above_threshold">More than N transactions
+                    <input name="min_transactions" type="number" min="0" value="100">
+                </label>
+                <label class="param hidden" data-for="customer_history">Customer ID (required)
+                    <input name="customer_id" type="number" min="1" id="customer-id">
+                </label>
+                <label class="param hidden" data-for="*">Transaction type
+                    <select name="transaction_type">
+                        <option value="">All types</option>
+                        <option value="DEPOSIT">Deposit</option>
+                        <option value="WITHDRAWAL">Withdrawal</option>
+                        <option value="TRANSFER">Transfer</option>
+                    </select>
+                </label>
+                <label class="param hidden" data-for="top_accounts_by_volume failures_by_reason daily_amount_by_type accounts_above_threshold">Customer ID
+                    <input name="customer_id" type="number" min="1" placeholder="All customers">
+                </label>
+                <label class="param hidden" data-for="*">Account number
+                    <input name="account_number" maxlength="30" placeholder="All accounts" list="account-options">
+                </label>
+                <label class="param hidden" data-for="daily_amount_by_type">From
+                    <input name="from_date" type="date">
+                </label>
+                <label class="param hidden" data-for="daily_amount_by_type">To
+                    <input name="to_date" type="date">
+                </label>
+                <div class="actions">
+                    <button type="submit" class="btn primary">Run report</button>
+                </div>
+            </form>
+        </div>
+        <div class="panel hidden" id="report-result"></div>
+    </section>
+
+</main>
+
+<div class="toast hidden" id="toast" role="status"></div>
+<div class="overlay hidden" id="overlay">
+    <div class="spinner" aria-hidden="true"></div>
+    <div id="overlay-text">Working&hellip;</div>
+</div>
+
+<footer>Educational project &middot; synthetic data only &middot; local use</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -83,7 +83,7 @@ public class BenchmarkCommand implements CommandLineRunner {
         BenchmarkReportWriter writer = new BenchmarkReportWriter();
         String report = writer.format(
                 now.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME),
-                environment(), settings, results);
+                environment(jdbcTemplate, poolSize), settings, results);
 
         Path file = writer.write(Path.of(outputDir),
                 "benchmark-" + now.format(
@@ -103,7 +103,12 @@ public class BenchmarkCommand implements CommandLineRunner {
         }
     }
 
-    private Map<String, String> environment() {
+    /**
+     * Describes the measurement environment for the report. Shared with
+     * WorkerComparisonPerformanceTest.
+     */
+    static Map<String, String> environment(JdbcTemplate jdbcTemplate,
+                                           int poolSize) {
 
         Map<String, String> env = new LinkedHashMap<>();
         env.put("Java", System.getProperty("java.vendor") + " "

@@ -334,3 +334,59 @@ workers:
 
 Single benchmark runs should therefore be compared with care. Section
 4 keeps the first official session unchanged.
+
+## 11. Run From the Presentation UI (2026-12-05)
+
+The same benchmark procedure, started from the Simulation tab
+(ADR-024): 50,000 requests, warm-up first, reset before each run.
+
+| Workers | Time | TPS | Speedup vs 1 |
+|---:|---:|---:|---:|
+| 1 | 91.3 s | 547.8 | 1.00x |
+| 5 | 25.1 s | 1,995.6 | 3.64x |
+| 10 | 18.3 s | 2,730.5 | 4.98x |
+| 20 | 15.5 s | 3,218.8 | 5.88x |
+
+- All correctness checks passed in every run.
+- The numbers are 6 to 14% below the command-line benchmark in the
+  README (639, 2,163, 3,131 and 3,406 TPS). Possible causes, not
+  measured: the web server shares the JVM, and other applications
+  were open on the machine. Run-to-run variation of 10.6% was measured
+  earlier at 20 workers. This single run is a demonstration, not a
+  replacement for the command-line results.
+- The shape is the same: the largest gain is from 1 to 5 workers, and
+  each further step adds less.
+
+## 12. Automated Worker Comparison (2026-12-05)
+
+The comparison can now be repeated as a JUnit test (ADR-026):
+
+    mvn test -Pperformance
+
+It uses the settings in application-benchmark.properties (50,000
+requests, seed 20261204, 2,000 warm-up requests), asserts correctness
+for every run, and writes a report to target/performance-results/.
+
+First run, measured on the same machine (test time 138.7 s, BUILD
+SUCCESS). Source: target/performance-results/performance-20261205-023049.md
+(not committed; target/ is a build directory).
+
+| Workers | Time | TPS | Speedup vs 1 worker |
+|---:|---:|---:|---:|
+| 1 | 79.8 s | 626.4 | 1.00x |
+| 5 | 22.1 s | 2,260.1 | 3.61x |
+| 10 | 17.1 s | 2,921.3 | 4.66x |
+| 20 | 13.2 s | 3,786.9 | 6.05x |
+
+- Every run: final total 99,205,535.11 equal to the expected total,
+  0 negative balances, 0 PROCESSING rows, 0 execution errors, 983
+  duplicates, 1,819 FAILED. SUCCESS + REJECTED was 48,181 in every
+  run (47,174 to 47,176 SUCCESS; see Phase 17.1 in
+  DEVELOPMENT_PROGRESS.md for why the split varies).
+- Compared with the README figures (639, 2,163, 3,131, 3,406 TPS)
+  this run is between 7% lower (10 workers) and 11% higher
+  (20 workers). Run-to-run variation of this size was already
+  documented (10.6% at 20 workers). The README figures are not
+  replaced by a single run.
+- The test asserts only that 20 workers are faster than 1; it has no
+  fixed TPS threshold, so a slower machine does not fail it.

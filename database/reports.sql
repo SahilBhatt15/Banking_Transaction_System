@@ -21,6 +21,19 @@
 --                     "EXPLAIN (ANALYZE, BUFFERS)" to print the
 --                     execution plans of the same queries instead.
 --
+-- Optional filters (empty means no filter), added for the admin
+-- reports in the UI (ADR-025):
+--   filter_type       DEPOSIT, WITHDRAWAL or TRANSFER (Reports 1-5).
+--   filter_customer   Customer ID: only accounts of this customer
+--                     (Reports 1-4; Report 5 uses customer_id).
+--   filter_account    Account number: only this account
+--                     (Reports 1-5).
+--   Reports 1 and 4 filter the ranked accounts. Reports 2 and 3
+--   filter transactions by their requested account numbers, which
+--   are stored for every SUCCESS and FAILED row. In Report 5 the
+--   account filter narrows the customer's accounts, so DEBIT and
+--   CREDIT are relative to that account.
+--
 -- Definitions:
 --   Transaction volume (Reports 1 and 4) counts SUCCESS transactions
 --   in which the account is the source or the destination. A transfer
@@ -63,6 +76,21 @@
 \set explain_prefix ''
 \endif
 
+\if :{?filter_type}
+\else
+\set filter_type ''
+\endif
+
+\if :{?filter_customer}
+\else
+\set filter_customer ''
+\endif
+
+\if :{?filter_account}
+\else
+\set filter_account ''
+\endif
+
 
 -- ============================================================
 -- Report 1 (SQL-06): Top 10 accounts by transaction volume
@@ -79,11 +107,13 @@ WITH account_legs AS (
     FROM transactions t
     WHERE t.status = 'SUCCESS'
       AND t.source_account_id IS NOT NULL
+      AND (:'filter_type' = '' OR t.transaction_type = :'filter_type')
     UNION ALL
     SELECT t.destination_account_id AS account_id, t.amount
     FROM transactions t
     WHERE t.status = 'SUCCESS'
       AND t.destination_account_id IS NOT NULL
+      AND (:'filter_type' = '' OR t.transaction_type = :'filter_type')
 ),
 account_volume AS (
     SELECT l.account_id,
@@ -100,6 +130,9 @@ SELECT a.account_number,
 FROM account_volume v
 JOIN accounts a ON a.account_id = v.account_id
 JOIN customers c ON c.customer_id = a.customer_id
+WHERE (:'filter_customer' = ''
+       OR a.customer_id = CAST(NULLIF(:'filter_customer', '') AS bigint))
+  AND (:'filter_account' = '' OR a.account_number = :'filter_account')
 ORDER BY v.transaction_count DESC,
          v.total_amount DESC,
          a.account_number
@@ -128,6 +161,18 @@ SELECT f.error_category,
        MAX(f.created_at) AS last_seen
 FROM failed_transactions f
 JOIN transactions t ON t.id = f.transaction_id
+WHERE (:'filter_type' = '' OR t.transaction_type = :'filter_type')
+  AND (:'filter_account' = ''
+       OR :'filter_account' IN (t.requested_source_account,
+                                t.requested_destination_account))
+  AND (:'filter_customer' = ''
+       OR EXISTS (
+           SELECT 1
+           FROM accounts fa
+           WHERE fa.customer_id
+                     = CAST(NULLIF(:'filter_customer', '') AS bigint)
+             AND fa.account_number IN (t.requested_source_account,
+                                       t.requested_destination_account)))
 GROUP BY f.error_category, t.status
 ORDER BY failure_count DESC,
          f.error_category,
@@ -157,6 +202,18 @@ WHERE t.status = 'SUCCESS'
   AND t.created_at < COALESCE(
           CAST(NULLIF(:'to_date', '') AS date),
           CURRENT_DATE) + 1
+  AND (:'filter_type' = '' OR t.transaction_type = :'filter_type')
+  AND (:'filter_account' = ''
+       OR :'filter_account' IN (t.requested_source_account,
+                                t.requested_destination_account))
+  AND (:'filter_customer' = ''
+       OR EXISTS (
+           SELECT 1
+           FROM accounts fa
+           WHERE fa.customer_id
+                     = CAST(NULLIF(:'filter_customer', '') AS bigint)
+             AND fa.account_number IN (t.requested_source_account,
+                                       t.requested_destination_account)))
 GROUP BY CAST(t.created_at AS date),
          t.transaction_type
 ORDER BY transaction_date,
@@ -181,6 +238,7 @@ WITH account_legs AS (
     FROM transactions t
     WHERE t.status = 'SUCCESS'
       AND t.source_account_id IS NOT NULL
+      AND (:'filter_type' = '' OR t.transaction_type = :'filter_type')
     UNION ALL
     SELECT t.destination_account_id AS account_id,
            t.amount,
@@ -188,6 +246,7 @@ WITH account_legs AS (
     FROM transactions t
     WHERE t.status = 'SUCCESS'
       AND t.destination_account_id IS NOT NULL
+      AND (:'filter_type' = '' OR t.transaction_type = :'filter_type')
 )
 SELECT a.account_number,
        a.status AS account_status,
@@ -197,6 +256,9 @@ SELECT a.account_number,
        SUM(l.amount) AS total_amount
 FROM account_legs l
 JOIN accounts a ON a.account_id = l.account_id
+WHERE (:'filter_customer' = ''
+       OR a.customer_id = CAST(NULLIF(:'filter_customer', '') AS bigint))
+  AND (:'filter_account' = '' OR a.account_number = :'filter_account')
 GROUP BY a.account_id, a.account_number, a.status
 HAVING COUNT(*) > :min_transactions
 ORDER BY transaction_count DESC,
@@ -221,6 +283,7 @@ WITH customer_accounts AS (
     SELECT a.account_id, a.account_number
     FROM accounts a
     WHERE a.customer_id = :customer_id
+      AND (:'filter_account' = '' OR a.account_number = :'filter_account')
 ),
 customer_legs AS (
     -- Completed work: linked by account ID (indexed).
@@ -282,6 +345,7 @@ LEFT JOIN LATERAL (
     ORDER BY f.failure_id DESC
     LIMIT 1
 ) lf ON TRUE
+WHERE (:'filter_type' = '' OR t.transaction_type = :'filter_type')
 ORDER BY t.created_at,
          t.id;
 -- @end

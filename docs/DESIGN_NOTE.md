@@ -232,6 +232,7 @@ Because a PROCESSING row never has balance changes, marking it FAILED
 - Single application instance. Locking and idempotency are in the
   database, so several instances would remain correct, but this was
   not tested.
-- There is no REST API [ADR-016]. Requests come from the seeded
-  simulator.
+- Requests come from the seeded simulator. A JSON API and web UI
+  exist for local presentation only [ADR-024]: no authentication,
+  127.0.0.1 only, benchmark database only.
 - All data is synthetic.
