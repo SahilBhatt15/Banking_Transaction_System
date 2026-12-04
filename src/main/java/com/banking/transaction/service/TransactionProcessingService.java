@@ -34,6 +34,8 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Objects;
 
+import static com.banking.transaction.util.LogMasking.maskAccount;
+
 /**
  * Processes validated banking transactions (ADR-007, ADR-008, ADR-019).
  *
@@ -165,10 +167,14 @@ public class TransactionProcessingService {
 
         long durationMs = elapsedMs(startNanos);
 
-        log.info("event={} transactionId={} type={} status=SUCCESS "
-                        + "amount={} durationMs={}",
+        log.info("event={} transactionId={} type={} sourceAccount={} "
+                        + "destinationAccount={} channel={} amount={} "
+                        + "status=SUCCESS durationMs={}",
                 EVENT_COMPLETED, transaction.getTransactionId(),
-                transaction.getTransactionType(), transaction.getAmount(),
+                transaction.getTransactionType(),
+                maskAccount(transaction.getSourceAccountNumber()),
+                maskAccount(transaction.getDestinationAccountNumber()),
+                transaction.getChannel(), transaction.getAmount(),
                 durationMs);
 
         return new TransactionResult(transaction.getTransactionId(),
@@ -337,10 +343,18 @@ public class TransactionProcessingService {
 
     private Account lockAccount(long accountId) {
 
-        return accountRepository
+        long lockStart = System.nanoTime();
+
+        Account locked = accountRepository
                 .findByIdForUpdate(accountId)
                 .orElseThrow(() -> new IllegalStateException(
                         "Account disappeared before locking: " + accountId));
+
+        // DEBUG: lock wait time shows contention on hot accounts.
+        log.debug("event=ACCOUNT_LOCKED accountId={} waitMs={}",
+                accountId, elapsedMs(lockStart));
+
+        return locked;
     }
 
     private static void requireActive(Account account) {
@@ -383,11 +397,17 @@ public class TransactionProcessingService {
                     recordingException);
         }
 
-        log.warn("event={} transactionId={} type={} status=FAILED "
-                        + "errorCategory={} reason=\"{}\" durationMs={}",
+        // The reason text can contain the full account number and the
+        // balance, so it is stored in failed_transactions but not logged.
+        log.warn("event={} transactionId={} type={} sourceAccount={} "
+                        + "destinationAccount={} channel={} amount={} "
+                        + "status=FAILED errorCategory={} durationMs={}",
                 EVENT_COMPLETED, transaction.getTransactionId(),
-                transaction.getTransactionType(), category, reason,
-                durationMs);
+                transaction.getTransactionType(),
+                maskAccount(transaction.getSourceAccountNumber()),
+                maskAccount(transaction.getDestinationAccountNumber()),
+                transaction.getChannel(), transaction.getAmount(),
+                category, durationMs);
 
         return new TransactionResult(transaction.getTransactionId(),
                 TransactionStatus.FAILED, category, reason,
@@ -430,10 +450,16 @@ public class TransactionProcessingService {
                     rawId, category, recordingException);
         }
 
-        log.warn("event={} transactionId={} status=REJECTED "
+        // Validation messages contain no account numbers or balances.
+        log.warn("event={} transactionId={} sourceAccount={} "
+                        + "destinationAccount={} status=REJECTED "
                         + "errorCategory={} reason=\"{}\" durationMs={}",
-                EVENT_COMPLETED, rawId, category, exception.getMessage(),
-                durationMs);
+                EVENT_COMPLETED, rawId,
+                maskAccount(request == null
+                        ? null : request.getSourceAccountNumber()),
+                maskAccount(request == null
+                        ? null : request.getDestinationAccountNumber()),
+                category, exception.getMessage(), durationMs);
 
         return new TransactionResult(rawId, TransactionStatus.REJECTED,
                 category, exception.getMessage(), durationMs, false);
@@ -473,10 +499,15 @@ public class TransactionProcessingService {
                     "A claimed transaction is not a duplicate");
         };
 
-        log.info("event=DUPLICATE_TRANSACTION transactionId={} outcome={} "
-                        + "status={}",
-                transaction.getTransactionId(), claim.getOutcome(),
-                result.getStatus());
+        log.info("event=DUPLICATE_TRANSACTION transactionId={} type={} "
+                        + "sourceAccount={} destinationAccount={} outcome={} "
+                        + "status={} errorCategory={} durationMs={}",
+                transaction.getTransactionId(),
+                transaction.getTransactionType(),
+                maskAccount(transaction.getSourceAccountNumber()),
+                maskAccount(transaction.getDestinationAccountNumber()),
+                claim.getOutcome(), result.getStatus(),
+                result.getErrorCategory(), durationMs);
 
         return result;
     }
