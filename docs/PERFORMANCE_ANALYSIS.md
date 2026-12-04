@@ -161,3 +161,107 @@ listed for discussion only.
 - Confirm the hypotheses in section 6 with PostgreSQL wait-event
   sampling during a run.
 - EXPLAIN ANALYZE for the mandatory SQL reports (separate milestone).
+
+## 9. SQL Reports and Query Plans (SQL-06 to SQL-11)
+
+Date: 2026-12-04
+
+The five reports are in database/reports.sql. The same file prints
+the execution plans when run with
+-v "explain_prefix=EXPLAIN (ANALYZE, BUFFERS)", so the analyzed
+queries are exactly the delivered ones.
+
+Data: benchmark_db after the official 20-worker run.
+- 49,017 transactions, 2,787 failure rows, 1,000 accounts.
+- Statistics were fresh: autoanalyze ran at 22:25, after the run.
+- All buffers were shared hits (data in memory), so these timings
+  exclude disk reads.
+
+Raw output:
+- benchmark-results/reports-20261204.txt (customer_id=440,
+  min_transactions=85)
+- benchmark-results/explain-20261204.txt
+
+### 9.1 Report Output Cross-Checks
+
+| Check | Calculation | Result |
+|---|---|---|
+| Money | 100,000,000.00 + 34,294,469.95 successful deposits - 35,088,934.84 successful withdrawals (Report 3) | 99,205,535.11, equal to the benchmark final total |
+| Rows | 46,230 SUCCESS (Report 3) + 1,782 FAILED + 1,005 REJECTED (Report 2) | 49,017, equal to the transactions row count |
+| Responses | 47,174 SUCCESS responses - 944 duplicate replays of SUCCESS | 46,230 SUCCESS rows |
+
+### 9.2 Plan Summary
+
+| Report | Execution time | Main access path | Index used |
+|---|---:|---|---|
+| 1 Top 10 accounts | 142.2 ms | Two seq scans of transactions, hash aggregate, top-N heapsort | pk_customers (980 lookups) |
+| 2 Failures by reason | 7.9 ms | Seq scans + hash join failed_transactions to transactions | none (all failure rows needed) |
+| 3 Daily amount, 31-day range | 34.7 ms | Seq scan, 46,230 of 49,017 rows match | none (correct choice) |
+| 3 Daily amount, 1-day range with no data | 0.062 ms | Index scan | idx_transactions_created_at |
+| 4 Accounts over N | 59.9 ms | Parallel seq scans (2 workers), partial + final hash aggregate | none |
+| 5 Customer history | 23.1 ms | Bitmap index scans for completed rows; seq scans for failed rows | idx_accounts_customer_id, idx_transactions_source_account, idx_transactions_destination_account, pk_transactions, pk_accounts, idx_failed_transaction_id |
+
+### 9.3 Analysis
+
+**Report 5, customer history (most important: an interactive,
+per-customer query).**
+- The customer's 10 accounts are found with idx_accounts_customer_id.
+- Completed transactions are found with the source and destination
+  account indexes: 33 and 31 heap rows, under 0.5 ms each.
+- Each of the 659 result rows then uses primary key lookups for the
+  transaction and both accounts, and idx_failed_transaction_id for the
+  failure category.
+- The remaining cost: FAILED and REJECTED rows have NULL account IDs
+  (ADR-019), so they are matched by requested account number. That
+  column has no index, so two seq scans read about 16,600 rows each
+  and keep 11 and 18 rows. These two scans take about 14 ms of the
+  23 ms.
+- Possible improvement (not applied; schema change):
+
+      CREATE INDEX idx_transactions_requested_source
+          ON transactions (requested_source_account)
+          WHERE source_account_id IS NULL;
+
+  and the same for the destination. The partial index stays small
+  because it covers only rows without a linked account.
+  Trade-off: every insert into transactions pays a little extra to
+  maintain the index.
+
+**Report 3, daily amount by type: the planner chooses by selectivity.**
+- All benchmark data is from one day, so the default 31-day range
+  matches 94% of the rows. A seq scan is cheaper than reading 46,000
+  rows through an index, and the planner chose it.
+- With a range that matches no rows, the same query uses
+  idx_transactions_created_at and finishes in 0.062 ms.
+- This shows the index is usable, and that the planner decides from
+  statistics, not from the mere existence of an index.
+
+**Reports 1, 2 and 4: full aggregations.**
+- These reports aggregate over all successful transactions or all
+  failures, so reading the whole table is required. No index can avoid
+  that; an index would only help with a selective filter.
+- Report 4 used parallel workers (60 ms). Report 1 did not (142 ms),
+  most of it in the hash aggregate over about 64,500 account legs.
+- Report 1 sorts only the top 10 (top-N heapsort, 27 kB) and joins
+  accounts and customers after aggregating, so the joins touch 980
+  rows, not 64,500.
+- At much larger volumes, a summary table or materialized view
+  refreshed periodically would be the usual approach. It is not
+  needed at 50,000 rows.
+
+**idx_transactions_status is not used** by any report at this data
+volume. SUCCESS is 94% of rows, so the status filter is not selective.
+It would help a query for a rare status, such as PROCESSING rows
+during reconciliation (RISK-007).
+
+### 9.4 Verification
+
+- ReportQueriesIntegrationTest (8 tests, test database) runs the
+  exact blocks from reports.sql against data created through the
+  processing service, and checks every figure by hand calculation:
+  - ranking and tie-breaks;
+  - failure deltas per category and status;
+  - SUCCESS-only daily totals and an explicit date range;
+  - "more than N" being strict (4 is not more than 4);
+  - customer history with DEBIT, CREDIT and INTERNAL directions, and
+    with FAILED and REJECTED attempts that have no account IDs.

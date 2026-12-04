@@ -1249,3 +1249,68 @@ Date: 2026-12-04
   hypotheses pending wait-event measurement.
 - Requirement met: at least 50,000 simulated transactions per run
   with 1, 5, 10 and 20 workers.
+
+---
+
+## Phase 12 - CORE-06 SQL Reports and EXPLAIN ANALYZE
+
+Date: 2026-12-04
+
+### Implemented
+
+database/reports.sql contains the five mandatory reports.
+- It is read-only and parameterized with psql variables:
+  min_transactions, customer_id, from_date, to_date.
+- explain_prefix switches the same file to EXPLAIN (ANALYZE, BUFFERS)
+  output.
+
+| Requirement | Report |
+|---|---|
+| SQL-06 | Top 10 accounts by successful transaction count, then amount |
+| SQL-07 | Failures grouped by error category and status, with percentage |
+| SQL-08 | Daily SUCCESS amount and count by transaction type, in a date range |
+| SQL-09 | Accounts with strictly more than N successful transactions |
+| SQL-10 | Customer history: SUCCESS, FAILED and REJECTED, with direction |
+
+Finding: FAILED and REJECTED rows have NULL account IDs, because the
+financial transaction rolled back (ADR-019). Report 10 therefore also
+matches those rows by requested account number, so the history is
+complete.
+
+### Tests Added
+
+ReportQueriesIntegrationTest (8, test database):
+- Runs the exact report blocks extracted from reports.sql.
+- Uses data created through the processing service.
+- Checks every figure against hand calculations.
+
+One expectation in my own test was wrong at first: Report 4 breaks
+ties by account number, not by amount. The test was corrected to the
+documented ordering. The query was not changed.
+
+### Executed on banking_benchmark_db (49,017 transactions)
+
+- All five reports ran successfully.
+  - Output: benchmark-results/reports-20261204.txt
+- Cross-checks matched the benchmark exactly:
+  - The money total reconstructs to 99,205,535.11.
+  - The row counts add up to 49,017.
+- EXPLAIN (ANALYZE, BUFFERS) was run for all five reports, plus a
+  narrow-range Report 3.
+  - Output: benchmark-results/explain-20261204.txt
+  - Analysis: PERFORMANCE_ANALYSIS.md, section 9.
+
+| Report | Execution time |
+|---|---:|
+| 1 | 142.2 ms |
+| 2 | 7.9 ms |
+| 3 | 34.7 ms (narrow range: 0.062 ms, index scan) |
+| 4 | 59.9 ms |
+| 5 | 23.1 ms |
+
+- Index-use findings:
+  - Report 5 uses the customer, source and destination indexes.
+  - Report 3 switches to idx_transactions_created_at when the range
+    is selective.
+- Proposed (not applied): partial indexes on the requested account
+  number columns, for Report 5's failed-attempt branches.
