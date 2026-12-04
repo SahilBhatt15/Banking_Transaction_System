@@ -1,9 +1,19 @@
 # Architecture Diagram
 
-Layered modular monolith (ADR-002). Diagrams use Mermaid and render
-on GitHub. The ER diagram is in ER_DIAGRAM.png.
+Layered modular monolith (ADR-002). The ER diagram is in ER_DIAGRAM.png.
+
+Each diagram is shown as a PNG, so it displays in any browser. The
+Mermaid source is kept below each image. To regenerate an image after
+editing its source (Kroki renders Mermaid server-side):
+
+    curl -X POST -H "Content-Type: text/plain" --data-binary @diagram.mmd https://kroki.io/mermaid/png -o docs/diagrams/<name>.png
 
 ## 1. Components
+
+![Component diagram](diagrams/components.png)
+
+<details>
+<summary>Mermaid source</summary>
 
 ```mermaid
 flowchart TB
@@ -51,7 +61,14 @@ flowchart TB
     EXE -.-> LOG
 ```
 
+</details>
+
 ## 2. Processing of One Request
+
+![Request sequence diagram](diagrams/request-sequence.png)
+
+<details>
+<summary>Mermaid source</summary>
 
 ```mermaid
 sequenceDiagram
@@ -90,7 +107,14 @@ sequenceDiagram
     end
 ```
 
+</details>
+
 ## 3. Database Environments (ADR-017, ADR-022)
+
+![Database environments diagram](diagrams/database-environments.png)
+
+<details>
+<summary>Mermaid source</summary>
 
 ```mermaid
 flowchart LR
@@ -98,6 +122,8 @@ flowchart LR
     TEST["test profile<br/>mvn test"] --> D2[("banking_test_db<br/>banking_test_user<br/>no TRUNCATE")]
     BEN["benchmark profile"] --> D3[("banking_benchmark_db<br/>banking_benchmark_user<br/>TRUNCATE allowed, reset per run")]
 ```
+
+</details>
 
 Each user can connect only to its own database. The benchmark reset
 also refuses to run unless current_database() is
