@@ -2,9 +2,10 @@
 -- Database permissions and environment isolation
 --
 -- Prerequisites:
--- 1. Create banking_db and banking_test_db.
--- 2. Create banking_user and banking_test_user.
--- 3. Execute schema.sql in both databases.
+-- 1. Create banking_db, banking_test_db and banking_benchmark_db.
+-- 2. Create banking_user, banking_test_user and
+--    banking_benchmark_user.
+-- 3. Execute schema.sql in each database.
 --
 -- Execute this script as postgres in each database separately.
 -- Never store database passwords in this file.
@@ -63,6 +64,28 @@ BEGIN
         TO banking_test_user;
 
         RAISE NOTICE 'Test database permissions configured.';
+
+    ELSIF current_database() = 'banking_benchmark_db' THEN
+
+        -- Benchmark database permissions
+        -- TRUNCATE allows fast reset of benchmark data between runs.
+
+        REVOKE CONNECT ON DATABASE banking_benchmark_db FROM PUBLIC;
+
+        GRANT CONNECT ON DATABASE banking_benchmark_db
+        TO banking_benchmark_user;
+
+        GRANT USAGE ON SCHEMA public TO banking_benchmark_user;
+
+        GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE
+        ON ALL TABLES IN SCHEMA public
+        TO banking_benchmark_user;
+
+        GRANT USAGE, SELECT
+        ON ALL SEQUENCES IN SCHEMA public
+        TO banking_benchmark_user;
+
+        RAISE NOTICE 'Benchmark database permissions configured.';
 
     ELSE
 

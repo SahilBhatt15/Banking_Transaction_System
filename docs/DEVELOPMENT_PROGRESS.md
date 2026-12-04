@@ -984,3 +984,62 @@ duplicate handling.
 ### Next Milestone
 
 CORE-05 - Bounded ThreadPoolExecutor and transaction simulator.
+
+---
+
+## Phase 11 - CORE-05.1 Bounded Transaction Executor
+
+Date: 2026-12-04
+
+### Implemented
+
+- concurrency/TransactionExecutor:
+  - ThreadPoolExecutor with fixed workers (core = max).
+  - Bounded ArrayBlockingQueue.
+  - Callable tasks returning Future<TransactionResult>.
+  - Blocking backpressure through a Semaphore (ADR-021).
+  - Named worker threads (txn-worker-N).
+  - Graceful shutdown that never cancels in-flight work.
+- Benchmark environment files (ADR-022):
+  - database/permissions.sql: banking_benchmark_db branch.
+  - src/main/resources/application-benchmark.properties
+    (password from BANKING_BENCHMARK_DB_PASSWORD).
+
+### Tests Added
+
+TransactionExecutorTest (8, no database):
+- Every request is processed and its result returned (1000 requests).
+- Never more than the configured workers run at once.
+- The submitter blocks when the pool and queue are full, and is not
+  rejected.
+- No rejection under 20,000 rapid submissions at minimal capacity
+  (regression test for the permit release window).
+- Capacity is released when the processor throws.
+- Shutdown finishes accepted work and rejects new work.
+- Named worker threads; invalid configuration is rejected.
+
+ExecutorProcessingIntegrationTest (1, test database):
+- 400 opposing transfers through 5 workers, all SUCCESS.
+- Balances return to start.
+- Audit thread_name values are txn-worker-N, at most 5 distinct.
+
+### Race Condition Found and Fixed
+
+- The first version sized the queue as exactly queueCapacity.
+- A mutation run with that sizing failed 3/3 times with
+  RejectedExecutionException.
+- Fixed with queueCapacity + workers physical slots (ADR-021).
+
+### Verified Results
+
+- mvn test: 195 tests, 0 failures, 0 errors, 0 skipped.
+- Build duration: 10.860 seconds. BUILD SUCCESS.
+- All five test database tables: 0 rows after the run.
+- Development database: not accessed.
+
+### Pending
+
+- The developer creates banking_benchmark_db and
+  banking_benchmark_user (requires postgres admin).
+- CORE-05.2: transaction simulator (seeded, reproducible workload).
+- CORE-05.3: benchmark runner (1/5/10/20 workers, 50,000+ requests).

@@ -1139,3 +1139,56 @@ parameter validation.
 - The requested ID written to logs and failure reasons has all
   control characters (including CR and LF) replaced, which prevents
   log injection.
+
+---
+
+## ADR-021: Blocking Backpressure for the Bounded Executor
+
+Status: ACCEPTED - Confirmed by the developer on 2026-12-04.
+
+### Decision
+
+TransactionExecutor uses blocking submit:
+
+- A Semaphore with (workers + queueCapacity) permits is acquired
+  before each submit and released when the task finishes.
+- When all workers are busy and the logical queue is full, the
+  submitter waits. No request is dropped, and memory stays bounded.
+
+### Alternatives Rejected
+
+- CallerRunsPolicy: the submitting thread would execute tasks itself.
+  The real number of concurrent workers would then exceed the
+  configured count, which distorts the 1/5/10/20 worker comparison.
+- AbortPolicy or DiscardPolicy: these drop accepted work. That is
+  forbidden by ADR-011.
+
+### Implementation Detail - Permit Release Window
+
+- A task releases its permit just before its worker polls the next
+  queued task. If the physical queue held exactly queueCapacity
+  tasks, a new submit could hit a full queue in that window and be
+  rejected.
+- The physical ArrayBlockingQueue therefore has queueCapacity +
+  workers slots. The semaphore still bounds the total number of
+  outstanding tasks.
+- Evidence: with the slack removed, the rapid-submission test failed
+  3/3 times with RejectedExecutionException. With the slack, it
+  passes.
+
+## ADR-022: Dedicated Benchmark Database
+
+Status: ACCEPTED - Confirmed by the developer on 2026-12-04.
+Database creation by the developer is pending.
+
+- Database: banking_benchmark_db
+- User: banking_benchmark_user (non-superuser)
+- Password variable: BANKING_BENCHMARK_DB_PASSWORD
+- Spring profile: benchmark (application-benchmark.properties)
+- Permissions: database/permissions.sql, benchmark branch. Includes
+  TRUNCATE for fast reset between runs. CONNECT is revoked from
+  PUBLIC.
+
+Reason: 50,000+ requests x 4 worker configurations must not touch
+development data (ADR-017), and must not share a database with the
+automated tests.
