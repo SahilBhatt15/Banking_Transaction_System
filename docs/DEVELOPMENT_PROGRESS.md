@@ -1222,3 +1222,30 @@ check; the official results come from the 50,000-request session.
 Run the official benchmark session (developer approval required):
 
     mvn spring-boot:run "-Dspring-boot.run.profiles=benchmark" "-Dspring-boot.run.arguments=--benchmark.run=true"
+
+---
+
+## Phase 11 - Official Benchmark Session
+
+Date: 2026-12-04
+
+- Report: benchmark-results/benchmark-20261204-222437.md
+- Analysis: docs/PERFORMANCE_ANALYSIS.md
+
+| Workers | Time (s) | TPS | Correct |
+|---:|---:|---:|:---:|
+| 1 | 78.23 | 639.2 | yes |
+| 5 | 23.11 | 2163.3 | yes |
+| 10 | 15.97 | 3130.7 | yes |
+| 20 | 14.68 | 3405.9 | yes |
+
+- 50,000 requests per run, with the same seed and the same starting
+  state.
+- All four runs passed: money conservation (identical final total
+  99,205,535.11), 0 negative balances, 0 PROCESSING rows and
+  0 execution errors.
+- Throughput plateaus between 10 and 20 workers (+9%). Explanations
+  are in PERFORMANCE_ANALYSIS.md section 6; some are marked as
+  hypotheses pending wait-event measurement.
+- Requirement met: at least 50,000 simulated transactions per run
+  with 1, 5, 10 and 20 workers.
