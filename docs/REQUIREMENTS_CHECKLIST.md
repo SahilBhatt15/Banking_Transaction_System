@@ -497,3 +497,17 @@ and verified during the upcoming phases.
 - [ ] SQL reports, EXPLAIN ANALYZE, benchmarks, final docs.
 
 Verified regression: 161 tests passed, 0 failures.
+
+---
+
+## Phase 10 - Progress Update (2026-12-04, after CORE-04.4)
+
+- [x] Transfer processing with ascending account ID lock order.
+- [x] Transfer atomicity, including rollback after a partial write.
+- [x] Deadlock prevention test (opposing concurrent transfers).
+- [x] Balance conservation under concurrent transfers.
+- [ ] Rejection persistence for invalid requests (CORE-04.5).
+- [ ] Bounded ThreadPoolExecutor and simulator.
+- [ ] SQL reports, EXPLAIN ANALYZE, benchmarks, final docs.
+
+Verified regression: 178 tests passed, 0 failures.

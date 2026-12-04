@@ -1077,3 +1077,21 @@ Status: PROPOSED
 
 Reason: Failure records survive rollbacks, and duplicate
 requests never abort the financial transaction.
+
+---
+
+## Phase 10 - Implementation Status Updates (2026-12-04)
+
+| ADR | Status |
+|---|---|
+| ADR-007 Explicit transactions | IMPLEMENTED - TransactionTemplate, REQUIRES_NEW, READ COMMITTED |
+| ADR-008 Pessimistic locking | IMPLEMENTED - Lock mutation checks fail without FOR UPDATE |
+| ADR-009 Lock ordering | IMPLEMENTED - Source-first mutation produced PostgreSQL deadlocks; ascending order produced none |
+| ADR-010 Idempotency | IMPLEMENTED for validated requests (CORE-04.1) |
+| ADR-018 Status mapping | ACCEPTED and enforced by service tests |
+| ADR-019 Two-phase persistence | IMPLEMENTED - Failure rows survive rollback |
+
+No deadlock retry is implemented. With consistent lock ordering,
+transfers between the same pair of accounts cannot form a lock cycle.
+Any unexpected database error is recorded as FAILED / DATABASE_ERROR
+after a confirmed rollback.

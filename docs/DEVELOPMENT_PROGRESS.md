@@ -858,3 +858,70 @@ Date: 2026-12-04
 
 CORE-04.4 - Transfer processing with ascending account ID lock
 ordering and a deadlock test.
+
+---
+
+## Phase 10 - CORE-04.4 Transfer Processing
+
+Date: 2026-12-04
+
+### Implemented
+
+- executeTransfer runs in one financial transaction:
+  - Resolves both account IDs.
+  - Locks both rows in ascending account_id order (ADR-009),
+    whatever the transfer direction.
+  - Checks that both accounts are ACTIVE, that the source balance
+    is sufficient and that the destination balance limit holds.
+  - Debits and credits, stores the validated details, marks SUCCESS
+    and writes the audit row.
+- The pre-claim UnsupportedOperationException guard was removed. All
+  three transaction types are now processed.
+- Lock helpers were refactored into resolveAccountId, lockAccount and
+  requireActive.
+
+### Tests Added
+
+TransferProcessingTest (17):
+- Success in both ID directions, with row and audit checks.
+- FAILED for INSUFFICIENT_BALANCE, inactive source, inactive
+  destination, missing source, missing destination and
+  BALANCE_LIMIT_EXCEEDED. Neither balance changes.
+- Duplicate ID: transferred once.
+- Deadlock check, repeated 5 times: 10 concurrent opposing
+  transfers (X to Y and Y to X). All SUCCESS, zero DATABASE_ERROR,
+  balances return to start.
+- Transfer ring across three accounts, repeated 3 times: total
+  conserved, no negative balance.
+
+TransferAtomicityTest (1):
+- A Mockito spy (@MockitoSpyBean) makes the destination credit throw
+  after the source debit has executed. The debit execution is
+  verified, and the result is FAILED / DATABASE_ERROR with both
+  balances unchanged. This proves rollback of a partial write.
+
+DepositProcessingTest: the obsolete unsupported-type test was
+removed (13 tests).
+
+### Lock Order Mutation Check
+
+- The service was backed up, and locking was changed to
+  source-first. The opposing-transfer test was then run.
+- Result: 4/5 runs failed. PostgreSQL logged "deadlock detected"
+  58 times, and each failing run had 5 to 8 transfers fail with
+  DATABASE_ERROR.
+- The file was restored from the backup (hash verified). With
+  ascending ordering, 5/5 runs pass with zero deadlocks.
+
+### Verified Results
+
+- mvn test: 178 tests, 0 failures, 0 errors, 0 skipped.
+- Build duration: 9.029 seconds. BUILD SUCCESS.
+- All five test database tables: 0 rows after the run.
+- Development database: not accessed.
+
+### Next Milestone
+
+CORE-04.5 - Request entry point and rejection persistence for
+invalid requests: REJECTED rows, failure records and the
+insertProcessingTransaction duplicate handling from RISK-001.

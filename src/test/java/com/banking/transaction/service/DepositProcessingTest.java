@@ -1,10 +1,8 @@
 package com.banking.transaction.service;
 
 import com.banking.transaction.model.ErrorCategory;
-import com.banking.transaction.model.TransactionRequest;
 import com.banking.transaction.model.TransactionResult;
 import com.banking.transaction.model.TransactionStatus;
-import com.banking.transaction.model.ValidatedTransaction;
 import com.banking.transaction.util.MonetaryConstants;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -137,22 +135,6 @@ class DepositProcessingTest extends ProcessingIntegrationTestSupport {
                 conflict.getErrorCategory());
         assertTrue(conflict.isDuplicate());
         assertBalance(activeAccount, "1500.00");
-    }
-
-    @Test
-    void shouldNotClaimUnsupportedTransactionTypes() {
-
-        ValidatedTransaction transfer = validator.validate(
-                new TransactionRequest(txId("T"), "TRANSFER",
-                        activeAccount, inactiveAccount, "100.00", "ATM"));
-
-        assertThrows(UnsupportedOperationException.class,
-                () -> processingService.process(transfer));
-
-        assertEquals(0L, jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM transactions WHERE transaction_id = ?",
-                Long.class, txId("T")));
-        assertBalance(activeAccount, "1000.00");
     }
 
     /** Lost-update check: concurrent deposits must all be applied. */

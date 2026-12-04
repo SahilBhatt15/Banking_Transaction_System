@@ -12,7 +12,6 @@ import com.banking.transaction.model.FailedTransaction;
 import com.banking.transaction.model.TransactionClaimResult;
 import com.banking.transaction.model.TransactionResult;
 import com.banking.transaction.model.TransactionStatus;
-import com.banking.transaction.model.TransactionType;
 import com.banking.transaction.model.ValidatedTransaction;
 import com.banking.transaction.repository.AccountRepository;
 import com.banking.transaction.repository.FailedTransactionRepository;
@@ -91,14 +90,6 @@ public class TransactionProcessingService {
         Objects.requireNonNull(transaction, "transaction");
         long startNanos = System.nanoTime();
 
-        if (transaction.getTransactionType() == TransactionType.TRANSFER) {
-            // Checked before claiming so that no PROCESSING row is left
-            // behind. Removed when CORE-04.4 is implemented.
-            throw new UnsupportedOperationException(
-                    transaction.getTransactionType()
-                            + " processing is not implemented yet");
-        }
-
         TransactionClaimResult claim = claimService.claim(transaction);
 
         if (!claim.isClaimed()) {
@@ -114,8 +105,8 @@ public class TransactionProcessingService {
                             internalId, transaction, startNanos);
                     case WITHDRAWAL -> executeWithdrawal(
                             internalId, transaction, startNanos);
-                    case TRANSFER -> throw new IllegalStateException(
-                            "TRANSFER must be rejected before claiming");
+                    case TRANSFER -> executeTransfer(
+                            internalId, transaction, startNanos);
                 }
             });
 
@@ -226,27 +217,106 @@ public class TransactionProcessingService {
     }
 
     /**
+     * Runs inside the financial transaction. Debit and credit commit or
+     * roll back together.
+     *
+     * <p>Both rows are locked in ascending account_id order (ADR-009),
+     * whatever the transfer direction. Concurrent transfers A to B and
+     * B to A therefore request the locks in the same order, so neither
+     * can hold one lock while waiting for the other.
+     */
+    private void executeTransfer(long internalId,
+                                 ValidatedTransaction transaction,
+                                 long startNanos) {
+
+        String sourceNumber = transaction.getSourceAccountNumber();
+        String destinationNumber = transaction.getDestinationAccountNumber();
+
+        long sourceId = resolveAccountId(sourceNumber);
+        long destinationId = resolveAccountId(destinationNumber);
+
+        Account firstLocked =
+                lockAccount(Math.min(sourceId, destinationId));
+        Account secondLocked =
+                lockAccount(Math.max(sourceId, destinationId));
+
+        Account source = firstLocked.getAccountId() == sourceId
+                ? firstLocked : secondLocked;
+        Account destination = firstLocked.getAccountId() == sourceId
+                ? secondLocked : firstLocked;
+
+        requireActive(source);
+        requireActive(destination);
+
+        if (source.getBalance().compareTo(transaction.getAmount()) < 0) {
+            throw new InsufficientBalanceException(sourceNumber,
+                    source.getBalance(), transaction.getAmount());
+        }
+
+        BigDecimal newDestinationBalance =
+                destination.getBalance().add(transaction.getAmount());
+
+        if (newDestinationBalance.compareTo(
+                MonetaryConstants.MAX_ACCOUNT_BALANCE) > 0) {
+            throw new BalanceLimitExceededException(
+                    destinationNumber, newDestinationBalance);
+        }
+
+        requireOneRow(accountRepository.updateBalance(sourceId,
+                source.getBalance().subtract(transaction.getAmount())),
+                "source account balance");
+
+        requireOneRow(accountRepository.updateBalance(destinationId,
+                newDestinationBalance), "destination account balance");
+
+        requireOneRow(transactionRepository.updateValidatedDetails(
+                internalId, transaction, sourceId, destinationId),
+                "transaction details");
+
+        requireOneRow(transactionRepository.updateFinalStatus(
+                internalId, TransactionStatus.SUCCESS),
+                "transaction status");
+
+        auditRepository.insertAudit(internalId, EVENT_COMPLETED,
+                threadName(), TransactionStatus.SUCCESS.name(),
+                elapsedMs(startNanos),
+                "Transfer completed; both balances recorded");
+    }
+
+    /**
      * Resolves the account, then locks its row. The status is checked
      * after locking so that it reflects the current committed state.
      */
     private Account lockActiveAccount(String accountNumber) {
 
-        long accountId = accountRepository
+        Account locked = lockAccount(resolveAccountId(accountNumber));
+        requireActive(locked);
+        return locked;
+    }
+
+    /** Non-locking lookup used only to find the internal ID. */
+    private long resolveAccountId(String accountNumber) {
+
+        return accountRepository
                 .findByAccountNumber(accountNumber)
                 .orElseThrow(() ->
                         new AccountNotFoundException(accountNumber))
                 .getAccountId();
+    }
 
-        Account locked = accountRepository
+    private Account lockAccount(long accountId) {
+
+        return accountRepository
                 .findByIdForUpdate(accountId)
-                .orElseThrow(() ->
-                        new AccountNotFoundException(accountNumber));
+                .orElseThrow(() -> new IllegalStateException(
+                        "Account disappeared before locking: " + accountId));
+    }
 
-        if (locked.getStatus() != AccountStatus.ACTIVE) {
-            throw new AccountInactiveException(accountNumber);
+    private static void requireActive(Account account) {
+
+        if (account.getStatus() != AccountStatus.ACTIVE) {
+            throw new AccountInactiveException(account.getAccountNumber());
         }
-
-        return locked;
     }
 
     /**

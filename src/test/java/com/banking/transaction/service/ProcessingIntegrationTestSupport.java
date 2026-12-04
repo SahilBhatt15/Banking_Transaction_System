@@ -114,6 +114,16 @@ abstract class ProcessingIntegrationTestSupport {
                 null, amount, "ATM"));
     }
 
+    protected ValidatedTransaction transfer(String idSuffix,
+                                            String sourceAccount,
+                                            String destinationAccount,
+                                            String amount) {
+
+        return validator.validate(new TransactionRequest(
+                txId(idSuffix), "TRANSFER", sourceAccount,
+                destinationAccount, amount, "INTERNET_BANKING"));
+    }
+
     protected String createAccount(String suffix,
                                    String balance,
                                    String status) {
