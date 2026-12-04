@@ -1147,3 +1147,78 @@ CORE-05.3 - Benchmark runner against banking_benchmark_db:
 - Reset before each run.
 - 50,000+ requests with 1, 5, 10 and 20 workers.
 - Record total time, TPS and status counts.
+
+---
+
+## Phase 11 - CORE-05.3 Benchmark Runner
+
+Date: 2026-12-04
+
+### Implemented (package benchmark, all @Profile("benchmark"))
+
+- BenchmarkDataManager:
+  - TRUNCATE and reseed: one customer per 10 accounts, the first N
+    accounts INACTIVE, every account at the same starting balance.
+  - Refuses unless current_database() = banking_benchmark_db.
+- BenchmarkRunner, for each worker count:
+  1. Reset the database.
+  2. Generate the same seeded workload, outside the timer.
+  3. Time from the first submit until all requests complete.
+  4. Run the correctness checks.
+  - An untimed warm-up run happens first.
+- BenchmarkResult: response counts, database counts, TPS, and
+  correct(). correct() requires money conservation, no negative
+  balances, no PROCESSING rows, one response per request and no
+  execution errors.
+- BenchmarkReportWriter: Markdown report with environment, workload,
+  results and correctness tables.
+- BenchmarkCommand: CommandLineRunner. It is active only in the
+  benchmark profile with --benchmark.run=true. It writes
+  benchmark-results/benchmark-<timestamp>.md and fails the session if
+  any run is incorrect.
+- application-benchmark.properties:
+  - benchmark.* settings (50,000 requests; 1, 5, 10 and 20 workers;
+    1,000 accounts with 20 inactive; 100,000.00 starting balance;
+    2,000 warm-up requests).
+  - Service logging set to ERROR, so synchronized console logging does
+    not distort timing. All outcomes remain in the database tables.
+
+### Tests Added
+
+- BenchmarkReportWriterTest (4, unit): TPS formatting, correctness
+  flags, file writing and settings validation.
+- BenchmarkResetGuardTest (2, test database): the reset refuses
+  banking_test_db with no data changed, and no benchmark beans exist
+  outside the benchmark profile.
+- BenchmarkRunnerIntegrationTest (3, benchmark database): runs only
+  when BANKING_BENCHMARK_DB_PASSWORD is set, otherwise it is reported
+  as skipped.
+  - Connection identity check.
+  - Small run: correct, with all outcome types present.
+  - Database rows = requests - duplicates.
+  - Identical state after reset.
+
+### First Small Measurements (integration test, not the official benchmark)
+
+Settings: 2,000 requests, 50 accounts, no warm-up.
+
+| Workers | Time | TPS |
+|---:|---:|---:|
+| 1 | 3.667 s | 545.4 |
+| 4 | 1.209 s | 1654.0 |
+| 4 | 1.058 s | 1890.2 |
+
+All three runs passed correctness. These figures are only a sanity
+check; the official results come from the 50,000-request session.
+
+### Verified Results
+
+- mvn test: 213 tests, 0 failures, 0 errors, 0 skipped.
+- Build duration: 16.756 seconds. BUILD SUCCESS.
+- Test database: 0 rows in all five tables after the run.
+
+### Next
+
+Run the official benchmark session (developer approval required):
+
+    mvn spring-boot:run "-Dspring-boot.run.profiles=benchmark" "-Dspring-boot.run.arguments=--benchmark.run=true"
