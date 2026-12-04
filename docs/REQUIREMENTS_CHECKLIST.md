@@ -674,3 +674,39 @@ Test total: 250 tests, 0 failures, 0 skipped.
 
 Test total: 256 tests in `mvn test`, 0 failures, 0 skipped. Plus 1
 performance test with `mvn test -Pperformance`, passed.
+
+## Phase 19 - Reviewer Walkthrough Traceability (2026-12-05)
+
+Each point of the reviewer's walkthrough, with what already existed
+and what Phase 19 added.
+
+| Walkthrough point | Status | Evidence |
+|---|---|---|
+| Deposits, withdrawals, transfers | Existed | DepositProcessingTest, WithdrawalProcessingTest, TransferProcessingTest |
+| UPI payments | Added | TRANSFER with channel UPI, limit 1,00,000.00 (ADR-027); AccountRulesIntegrationTest UPI tests; TransactionRequestValidatorTest UPI tests; New Transaction "UPI payment" |
+| Request validation: account exists, amount valid, account active, balance sufficient | Existed on the server; added in the browser | Server: TransactionRequestValidator, then the checks on the locked row. Browser: validateTransaction (format) and checkAccounts (exists, active, frozen, KYC, balance), checked in headless Edge (DEVELOPMENT_PROGRESS.md, Phase 19) |
+| SUCCESS, FAILED and REJECTED outcomes, each audited | Existed | RejectionProcessingTest; audit rows asserted in the processing tests; Transaction trace shows them |
+| No duplicate transactions (idempotency) | Existed | INSERT ... ON CONFLICT DO NOTHING claim; TransactionClaimServiceTest; DepositProcessingTest.shouldReplaySuccessfulDuplicateWithoutSecondCredit; TransferProcessingTest.shouldTransferOnceForRepeatedId |
+| Locking and rollback | Existed | Pessimistic SELECT ... FOR UPDATE in ascending account ID order; TransferProcessingTest.shouldNotDeadlockOnOpposingConcurrentTransfers; TransferAtomicityTest.shouldRollBackDebitWhenCreditFails |
+| 10,000 balance, 7,000 and 5,000 at the same time, no negative balance | Existed | WithdrawalProcessingTest.mandatoryScenarioExactlyOneConcurrentWithdrawalSucceeds; Concurrency Demo tab |
+| Custom exceptions: insufficient balance, account not found | Existed | InsufficientBalanceException, AccountNotFoundException |
+| Custom exceptions: account frozen, KYC pending | Added | AccountFrozenException, KycPendingException; AccountRulesIntegrationTest (11 tests); UiIntegrationTest.adminControlsShouldTriggerFrozenAndKycExceptions |
+| Duplicate handling | Existed | Handled by the idempotency claim, not by an exception (ADR-027) |
+| Structured logging from UI initiation to database save | Added | UI_TRANSACTION_RECEIVED, TRANSACTION_CLAIM, TRANSACTION_COMPLETED, UI_TRANSACTION_RESPONSE (ADR-028); UiIntegrationTest.traceShouldFollowUiTransactionFromRequestToDatabaseAndLog; TransactionTraceTest |
+| SQL: schema, indexes, normalization | Existed | database/schema.sql, migration 001, DESIGN_NOTE.md |
+| SQL: EXPLAIN ANALYZE | Existed in psql; added in the UI | PERFORMANCE_ANALYSIS.md sections 9 and 10; Admin "Query plan" button (ReportQueries.explain) |
+| SQL: joins, aggregations, grouping | Existed; extended | Reports 1 to 5; Report 6 with GROUPING SETS (ReportQueriesIntegrationTest.amountSummaryShouldGroupByAccountAndTypeWithSubtotals) |
+| Admin section for a branch manager, 5 to 6 reports | Added | Admin tab (ADR-029): six reports, filters, query plan, CSV export, transaction trace, account controls |
+| Report: top accounts by transactions | Existed | Report 1 |
+| Report: failed transactions | Existed | Report 2 |
+| Report: amount by type, by customer, by account number | Existed in part; added | Report 3 (by day and type); Report 6 (by customer, account and type, with subtotals) |
+| 50,000+ transactions | Extended | UI accepts up to 2,00,000 per run; `mvn test -Pperformance -Dbenchmark.requests=100000` (PERFORMANCE_ANALYSIS.md, section 13) |
+| Automated performance test at 1, 5, 10, 20 threads | Existed | WorkerComparisonPerformanceTest (ADR-026) |
+
+Not done, by decision: login and roles for the admin panel (UI-005);
+an optimistic-locking variant (the project uses pessimistic locking,
+see DESIGN_NOTE.md).
+
+Test total: 281 tests in `mvn test`, 0 failures, 0 skipped. Plus 1
+performance test with `mvn test -Pperformance`, passed with 100,000
+requests per run.

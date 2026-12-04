@@ -1443,3 +1443,151 @@ repeatable automated command or test.
 - No fixed TPS threshold is asserted, so the test does not fail on a
   slower machine. A real slowdown is visible in the report, not in
   the test result.
+
+## ADR-027: Frozen Accounts, Pending KYC and UPI Payments
+
+**Date:** 2026-12-05
+**Status:** Accepted
+
+### Context
+
+The reviewer's walkthrough named custom exceptions for a frozen
+account and for pending KYC, and listed UPI payments next to
+deposits, withdrawals and transfers. The schema had only ACTIVE and
+INACTIVE accounts and four channels.
+
+### Decision
+
+- Migration 002 (database/migrations/002_frozen_kyc_upi.sql, also in
+  schema.sql) adds:
+  - account status FROZEN;
+  - customers.kyc_status, VERIFIED or PENDING, default VERIFIED, so
+    every existing customer stays verified;
+  - channel UPI in the successful-transaction check.
+- Account rules, checked on the locked row inside the transaction:
+
+  | State | Debit (withdrawal, transfer source) | Credit (deposit, transfer destination) |
+  |---|---|---|
+  | INACTIVE | FAILED, ACCOUNT_INACTIVE | FAILED, ACCOUNT_INACTIVE |
+  | FROZEN | FAILED, ACCOUNT_FROZEN | allowed |
+  | KYC PENDING | FAILED, KYC_PENDING | allowed |
+
+  A frozen account can still receive money, as with a debit freeze in
+  a bank. On a debit the checks run in the order inactive, frozen,
+  KYC, balance, so one reason is reported.
+- New exceptions AccountFrozenException and KycPendingException
+  extend the existing BankingException hierarchy, so the service maps
+  them to FAILED, with a failure row and an audit row, like the other
+  business failures.
+- The KYC status is read in the same locking query as the account
+  (SELECT ... FROM accounts JOIN customers ... FOR UPDATE OF a). Only
+  the account row is locked; a KYC change is an administrative change,
+  not part of a transaction.
+- UPI is a channel, not a transaction type: a UPI payment is a
+  TRANSFER with channel UPI. The validator rejects (REJECTED) a UPI
+  deposit or withdrawal (INVALID_CHANNEL) and a UPI amount above
+  100,000.00 (UPI_LIMIT_EXCEEDED). The limit is a project setting in
+  MonetaryConstants, not a regulatory claim.
+- The simulator keeps its explicit list of the four original
+  channels, so the seeded workload, and therefore every benchmark
+  figure, stays comparable with earlier runs.
+
+### Consequences
+
+- The business exceptions thrown during processing are now:
+  insufficient balance, account not found, account inactive, account
+  frozen, KYC pending and balance limit exceeded. A duplicate request
+  is not detected by an exception: the idempotency claim
+  (INSERT ... ON CONFLICT DO NOTHING) finds the existing row and the
+  stored outcome is returned (DuplicateTransactionException exists
+  in the exception package but is not thrown).
+- Existing databases need migration 002, run once as postgres.
+- One more join in the locking query; the measured benchmark figures
+  are in PERFORMANCE_ANALYSIS.md, section 13.
+
+## ADR-028: Tracking a UI Transaction from Request to Database
+
+**Date:** 2026-12-05
+**Status:** Accepted
+
+### Context
+
+The reviewer asked for structured logging that follows every
+transaction from the moment it is started in the UI until it is
+saved in the database. In the ui profile the service log level was
+ERROR, because the benchmark profile (part of the ui group) silences
+it for speed.
+
+### Decision
+
+- UiOperations logs event=UI_TRANSACTION_RECEIVED before calling the
+  service and event=UI_TRANSACTION_RESPONSE after it, with a request
+  ID (UIREQ-xxxxxxxx), the transaction ID and masked account numbers.
+- For a manual transaction and the concurrency demo, the service
+  logger is raised to INFO through Spring's LoggingSystem and restored
+  afterwards. These operations run one at a time (the UI operation
+  permit), so the change cannot leak into a simulation. Simulations
+  keep ERROR, so their throughput is unchanged.
+- Together with the existing service events, one manual transaction
+  produces: UI_TRANSACTION_RECEIVED, TRANSACTION_CLAIM,
+  TRANSACTION_COMPLETED (or a failure event), UI_TRANSACTION_RESPONSE.
+- The ui profile writes the log to logs/banking-ui.log (ignored by
+  Git).
+- Admin > Transaction trace (GET /api/admin/trace) shows, for one
+  transaction ID: the transactions row, its audit and failure rows,
+  the current state of the accounts, and every log line containing
+  that transaction ID, read from the last 8 MB of the log file.
+- Administrative changes (account status, KYC) are logged as
+  ADMIN_ACCOUNT_STATUS_CHANGED and ADMIN_KYC_STATUS_CHANGED.
+
+### Consequences
+
+- The lifecycle of a transaction can be shown on screen during a
+  presentation, with the database rows and log lines side by side.
+- A REJECTED request is stored without its transaction ID (ADR-020),
+  so the trace finds its log lines but no transaction row; the page
+  says so.
+- Only the UI log file is searched; it is local and not rotated.
+
+## ADR-029: Admin Panel for a Branch Manager
+
+**Date:** 2026-12-05
+**Status:** Accepted
+
+### Context
+
+The reviewer described an admin or administrator section "from the
+view of a branch manager" with five or six reports, such as top
+accounts by transactions, failed transactions, and amounts by type,
+by customer and by account number.
+
+### Decision
+
+- The Reports tab became the Admin tab, with three parts:
+  - Reports: six report cards. Every report has the type, customer
+    and account filters where they apply, a Query plan button (the
+    same SQL with EXPLAIN (ANALYZE, BUFFERS)) and an Export CSV button
+    (built in the browser from the rows already shown; values
+    starting with = + - @ that are not numbers are prefixed with ' to
+    prevent spreadsheet formula injection).
+  - Transaction trace (ADR-028).
+  - Account controls: look up an account; freeze, activate or mark
+    it inactive; set the customer's KYC to pending or verified. These
+    write only to banking_benchmark_db, guarded like the simulation.
+- Report 6, amount_by_customer_account, is added to
+  database/reports.sql. It uses GROUP BY GROUPING SETS to return, in
+  one query, detail rows per customer, account and type, a subtotal
+  per customer and a grand total. GROUPING() labels each row, so a
+  real NULL is never confused with a total row.
+- Report 6 counts account legs: a transfer appears once as a debit of
+  the source account and once as a credit of the destination
+  account. A transfer between two accounts of the same customer is
+  therefore counted twice in that customer's total, and its debit and
+  credit cancel out in the net amount.
+- The old #reports link opens the Admin tab.
+
+### Consequences
+
+- The five mandatory reports are unchanged; Report 6 is extra.
+- There is still no login (UI-001): the admin panel is for a local
+  presentation only.

@@ -51,6 +51,8 @@ public class TransactionRequestValidator {
                 destinationAccount
         );
 
+        validateUpi(transactionType, channel, amount);
+
         return new ValidatedTransaction(
                 transactionId,
                 transactionType,
@@ -183,6 +185,33 @@ public class TransactionRequestValidator {
             throw new InvalidTransactionException(
                     ErrorCategory.INVALID_CHANNEL,
                     "Unsupported transaction channel"
+            );
+        }
+    }
+
+    /**
+     * UPI rules (ADR-027): a UPI payment moves money between two
+     * accounts, so only transfers may use the UPI channel, and one
+     * payment may not exceed the per-transaction UPI limit.
+     */
+    private void validateUpi(TransactionType type,
+                             TransactionChannel channel,
+                             BigDecimal amount) {
+
+        if (channel != TransactionChannel.UPI) {
+            return;
+        }
+        if (type != TransactionType.TRANSFER) {
+            throw new InvalidTransactionException(
+                    ErrorCategory.INVALID_CHANNEL,
+                    "UPI is supported for transfers only"
+            );
+        }
+        if (amount.compareTo(MonetaryConstants.UPI_TRANSACTION_LIMIT) > 0) {
+            throw new InvalidTransactionException(
+                    ErrorCategory.UPI_LIMIT_EXCEEDED,
+                    "UPI payment exceeds the per-transaction limit of "
+                            + MonetaryConstants.UPI_TRANSACTION_LIMIT
             );
         }
     }

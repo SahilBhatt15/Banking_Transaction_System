@@ -5,10 +5,16 @@ import com.banking.transaction.benchmark.BenchmarkResult;
 import com.banking.transaction.benchmark.BenchmarkRunner;
 import com.banking.transaction.benchmark.BenchmarkSettings;
 import com.banking.transaction.concurrency.TransactionExecutor;
+import com.banking.transaction.model.AccountStatus;
+import com.banking.transaction.model.KycStatus;
 import com.banking.transaction.model.TransactionRequest;
 import com.banking.transaction.model.TransactionResult;
 import com.banking.transaction.service.TransactionProcessingService;
+import com.banking.transaction.util.LogMasking;
 import org.slf4j.Logger;
+import org.springframework.boot.logging.LogLevel;
+import org.springframework.boot.logging.LoggerConfiguration;
+import org.springframework.boot.logging.LoggingSystem;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
@@ -24,7 +30,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -106,20 +114,143 @@ public class UiOperations {
     @Value("${ui.simulation.max-workers}")
     private int maxWorkers;
 
+    private final LoggingSystem loggingSystem;
+
     public UiOperations(TransactionProcessingService processingService,
                         BenchmarkRunner benchmarkRunner,
                         BenchmarkDataManager dataManager,
-                        JdbcTemplate jdbcTemplate) {
+                        JdbcTemplate jdbcTemplate,
+                        LoggingSystem loggingSystem) {
         this.processingService = processingService;
         this.benchmarkRunner = benchmarkRunner;
         this.dataManager = dataManager;
         this.jdbcTemplate = jdbcTemplate;
+        this.loggingSystem = loggingSystem;
     }
 
-    /** Processes one transaction entered in the UI. */
+    /**
+     * Processes one transaction entered in the UI.
+     *
+     * <p>The request is logged when it arrives from the browser and when
+     * the response goes back. In between, the service layer logs the ID
+     * claim and the outcome. All lines carry the transaction ID, so one
+     * search follows the request from the UI to the database (ADR-028).
+     */
     public TransactionResult submit(TransactionRequest request) {
-        return locked(() -> processingService.processRequest(request));
+        return locked(() -> {
+            String requestId = "UIREQ-" + UUID.randomUUID().toString()
+                    .substring(0, 8);
+            long start = System.nanoTime();
+            log.info("event=UI_TRANSACTION_RECEIVED requestId={} "
+                            + "transactionId={} type={} sourceAccount={} "
+                            + "destinationAccount={} amount={} channel={}",
+                    requestId, request.getTransactionId(),
+                    request.getTransactionType(),
+                    LogMasking.maskAccount(request.getSourceAccountNumber()),
+                    LogMasking.maskAccount(request.getDestinationAccountNumber()),
+                    request.getAmount(), request.getChannel());
+
+            TransactionResult result = withTransactionLogging(
+                    () -> processingService.processRequest(request));
+
+            log.info("event=UI_TRANSACTION_RESPONSE requestId={} "
+                            + "transactionId={} status={} errorCategory={} "
+                            + "duplicate={} durationMs={}",
+                    requestId, request.getTransactionId(), result.getStatus(),
+                    result.getErrorCategory(), result.isDuplicate(),
+                    (System.nanoTime() - start) / 1_000_000);
+            return result;
+        });
     }
+
+    /**
+     * Freezes or unfreezes an account, or marks it inactive (admin
+     * action, ADR-027). Logged with the old and new status.
+     */
+    public Map<String, Object> setAccountStatus(String accountNumber,
+                                                String status) {
+        AccountStatus newStatus = parse(AccountStatus.class, status,
+                "status must be ACTIVE, INACTIVE or FROZEN");
+        return locked(() -> {
+            dataManager.requireBenchmarkDatabase();
+            List<String> old = jdbcTemplate.queryForList(
+                    "SELECT status FROM accounts WHERE account_number = ?",
+                    String.class, accountNumber);
+            if (old.isEmpty()) {
+                throw new IllegalArgumentException("Account not found");
+            }
+            jdbcTemplate.update("""
+                    UPDATE accounts
+                    SET status = ?, updated_at = clock_timestamp()
+                    WHERE account_number = ?
+                    """, newStatus.name(), accountNumber);
+            log.info("event=ADMIN_ACCOUNT_STATUS_CHANGED account={} "
+                            + "oldStatus={} newStatus={}",
+                    LogMasking.maskAccount(accountNumber), old.get(0),
+                    newStatus);
+            return Map.of("accountNumber", accountNumber,
+                    "oldStatus", old.get(0), "status", newStatus.name());
+        });
+    }
+
+    /** Sets a customer's KYC status (admin action, ADR-027). */
+    public Map<String, Object> setKycStatus(long customerId, String status) {
+        KycStatus newStatus = parse(KycStatus.class, status,
+                "kycStatus must be VERIFIED or PENDING");
+        return locked(() -> {
+            dataManager.requireBenchmarkDatabase();
+            List<String> old = jdbcTemplate.queryForList(
+                    "SELECT kyc_status FROM customers WHERE customer_id = ?",
+                    String.class, customerId);
+            if (old.isEmpty()) {
+                throw new IllegalArgumentException("Customer not found");
+            }
+            jdbcTemplate.update(
+                    "UPDATE customers SET kyc_status = ? WHERE customer_id = ?",
+                    newStatus.name(), customerId);
+            log.info("event=ADMIN_KYC_STATUS_CHANGED customerId={} "
+                            + "oldStatus={} newStatus={}",
+                    customerId, old.get(0), newStatus);
+            return Map.of("customerId", customerId,
+                    "oldKycStatus", old.get(0), "kycStatus", newStatus.name());
+        });
+    }
+
+    private static <E extends Enum<E>> E parse(Class<E> type, String value,
+                                               String message) {
+        if (value == null) {
+            throw new IllegalArgumentException(message);
+        }
+        try {
+            return Enum.valueOf(type, value.strip().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalArgumentException(message);
+        }
+    }
+
+    /**
+     * Runs UI-initiated transactions with the service layer logging at
+     * INFO. The ui profile includes the benchmark settings, which keep
+     * per-transaction logging at ERROR so that a 50,000-request
+     * simulation is not slowed down by log output (ADR-017). Every
+     * operation holds the single permit, so no simulation runs at the
+     * same time and the level is always restored before the next one.
+     */
+    private <T> T withTransactionLogging(Work<T> work) throws Exception {
+        LoggerConfiguration configuration =
+                loggingSystem.getLoggerConfiguration(SERVICE_LOGGER);
+        LogLevel previous = configuration == null
+                ? null : configuration.getConfiguredLevel();
+        loggingSystem.setLogLevel(SERVICE_LOGGER, LogLevel.INFO);
+        try {
+            return work.run();
+        } finally {
+            loggingSystem.setLogLevel(SERVICE_LOGGER, previous);
+        }
+    }
+
+    private static final String SERVICE_LOGGER =
+            "com.banking.transaction.service";
 
     /**
      * Starts a simulation in the background and returns at once.
@@ -216,7 +347,7 @@ public class UiOperations {
      * threads. Exactly one may succeed.
      */
     public Map<String, Object> concurrentWithdrawals() {
-        return locked(() -> {
+        return locked(() -> withTransactionLogging(() -> {
             dataManager.requireBenchmarkDatabase();
             String accountNumber = createDemoAccount();
 
@@ -282,7 +413,7 @@ public class UiOperations {
             log.info("event=UI_CONCURRENCY_DEMO successes={} finalBalance={}",
                     successes, finalBalance);
             return response;
-        });
+        }));
     }
 
     // ---------------------------------------------------------------

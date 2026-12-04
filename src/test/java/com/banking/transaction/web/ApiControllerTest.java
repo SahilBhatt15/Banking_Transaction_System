@@ -11,6 +11,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -39,6 +40,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @WebMvcTest(ApiController.class)
 @Import({ApiExceptionHandler.class, JsonConfig.class})
 @ActiveProfiles("ui")
+// Keep test log lines out of the real UI log in logs/.
+@TestPropertySource(properties = "logging.file.name=target/test-logs/api-controller.log")
 class ApiControllerTest {
 
     @Autowired
@@ -52,6 +55,9 @@ class ApiControllerTest {
 
     @MockitoBean
     private UiOperations operations;
+
+    @MockitoBean
+    private TransactionTrace trace;
 
     @Test
     void shouldPassTrimmedFieldsToServiceAndReturnResult() throws Exception {
@@ -168,13 +174,59 @@ class ApiControllerTest {
     }
 
     @Test
-    void shouldListTheFiveReportsInOrder() throws Exception {
+    void shouldListTheSixReportsInOrder() throws Exception {
 
         mvc.perform(get("/api/reports"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(5))
+                .andExpect(jsonPath("$.length()").value(6))
                 .andExpect(jsonPath("$[0].name").value("top_accounts_by_volume"))
-                .andExpect(jsonPath("$[4].name").value("customer_history"));
+                .andExpect(jsonPath("$[4].name").value("customer_history"))
+                .andExpect(jsonPath("$[5].name").value("amount_by_customer_account"));
+    }
+
+    @Test
+    void shouldReturnReportPlan() throws Exception {
+
+        when(reports.explain("failures_by_reason", Map.of()))
+                .thenReturn(List.of("HashAggregate", "Execution Time: 1.2 ms"));
+
+        mvc.perform(get("/api/reports/failures_by_reason/plan"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[1]").value("Execution Time: 1.2 ms"));
+    }
+
+    @Test
+    void shouldReturnTrace() throws Exception {
+
+        when(trace.trace("UI-7")).thenReturn(Map.of("transactionId", "UI-7",
+                "found", true));
+
+        mvc.perform(get("/api/admin/trace").param("transactionId", "UI-7"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.found").value(true));
+    }
+
+    @Test
+    void shouldPassAdminStatusChangesAndRejectInvalidOnes() throws Exception {
+
+        when(operations.setAccountStatus("BMK000100", "FROZEN"))
+                .thenReturn(Map.of("status", "FROZEN"));
+        when(operations.setKycStatus(42L, "MAYBE"))
+                .thenThrow(new IllegalArgumentException(
+                        "kycStatus must be VERIFIED or PENDING"));
+
+        mvc.perform(post("/api/admin/accounts/BMK000100/status")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"FROZEN\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FROZEN"));
+
+        mvc.perform(post("/api/admin/customers/42/kyc")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"kycStatus\":\"MAYBE\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error")
+                        .value("kycStatus must be VERIFIED or PENDING"));
     }
 
     @Test

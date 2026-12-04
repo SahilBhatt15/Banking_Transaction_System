@@ -12,6 +12,8 @@ public class Account {
     private final AccountStatus status;
     private final OffsetDateTime createdAt;
     private final OffsetDateTime updatedAt;
+    /** The owning customer's KYC status; null when not loaded. */
+    private final KycStatus customerKycStatus;
 
     public Account(long accountId,
                    String accountNumber,
@@ -21,6 +23,20 @@ public class Account {
                    OffsetDateTime createdAt,
                    OffsetDateTime updatedAt) {
 
+        this(accountId, accountNumber, customerId, balance, status,
+                createdAt, updatedAt, null);
+    }
+
+    public Account(long accountId,
+                   String accountNumber,
+                   long customerId,
+                   BigDecimal balance,
+                   AccountStatus status,
+                   OffsetDateTime createdAt,
+                   OffsetDateTime updatedAt,
+                   KycStatus customerKycStatus) {
+
+        this.customerKycStatus = customerKycStatus;
         this.accountId = accountId;
         this.accountNumber = accountNumber;
         this.customerId = customerId;
@@ -56,6 +72,10 @@ public class Account {
 
     public OffsetDateTime getUpdatedAt() {
         return updatedAt;
+    }
+
+    public KycStatus getCustomerKycStatus() {
+        return customerKycStatus;
     }
 
     public boolean isActive() {

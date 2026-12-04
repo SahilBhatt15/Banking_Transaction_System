@@ -1790,3 +1790,58 @@ increasing millisecond counter. The next full run passed.
 The browser checks were run once by script; they are not part of the
 automated test suite (UI-003). Screenshots new-transaction.png and
 reports.png were replaced with the new screens.
+## Phase 19 - Reviewer Walkthrough: Admin Panel, Tracking, Frozen/KYC/UPI (2026-12-05)
+
+### Input
+
+The full transcript of the reviewer's walkthrough was compared point
+by point with the project. The mapping, including what already
+existed, is in REQUIREMENTS_CHECKLIST.md, Phase 19.
+
+### Gaps Found and Closed
+
+| Gap | Change | Record |
+|---|---|---|
+| No UPI payments | UPI channel; a UPI payment is a TRANSFER with channel UPI, limit 1,00,000.00 | ADR-027 |
+| No frozen-account or KYC-pending exception | Status FROZEN, customers.kyc_status, AccountFrozenException, KycPendingException; debits refused, credits allowed | ADR-027, migration 002 |
+| UI transactions not traceable in logs (ui profile logged only errors) | UI_TRANSACTION_RECEIVED / UI_TRANSACTION_RESPONSE events, service log raised to INFO for UI operations, log file logs/banking-ui.log | ADR-028 |
+| No admin panel as described | Admin tab: six reports with filters, query plan, CSV export; transaction trace; account controls | ADR-029 |
+| No report by customer and account | Report 6 with GROUPING SETS subtotals | ADR-029 |
+| Browser checked only the input format | Browser also checks account exists, active, frozen, KYC and balance; the result lists every gate | ADR-025 extended |
+| "50,000+" treated as exactly 50,000 | UI accepts up to 2,00,000 per run; performance test run with 1,00,000 | PERFORMANCE_ANALYSIS.md, section 13 |
+
+### Database Migration
+
+database/migrations/002_frozen_kyc_upi.sql, run once as postgres in
+banking_db, banking_test_db and banking_benchmark_db (by the
+developer; the application users cannot alter tables). Verified
+afterwards in the test and benchmark databases: kyc_status column
+with default VERIFIED, and the three changed constraints present.
+
+### Bug Found and Fixed During Verification
+
+- The first version of the UI trace test read the log file named by
+  the test context. Logback is configured once per JVM by the first
+  Spring context of the test run, so that file was never written and
+  the test found no lines. The integration test now checks the
+  captured console output (event order and masked accounts), and the
+  new TransactionTraceTest checks reading the file with a temporary
+  log file.
+- The trace page showed full Logback lines; the event part was cut
+  off on screen. Lines are now shortened to time, level, thread,
+  class and message.
+
+### Verification
+
+| Check | Result |
+|---|---|
+| `mvn test` | 281 tests, 0 failures, 0 errors, 0 skipped |
+| `mvn test -Pperformance "-Dbenchmark.requests=100000"` | 1 test passed in 271.1 s; 622.4 / 2,256.9 / 3,090.9 / 3,609.2 TPS with 1 / 5 / 10 / 20 workers; every run correct |
+| Browser (headless Edge, script), New Transaction | Unknown account, wrong case, insufficient balance, frozen debit and pending KYC blocked in the browser with no request sent; frozen credit allowed; UPI above 1,00,000.00 blocked; with browser checks skipped the server returned FAILED, ACCOUNT_FROZEN; a UPI payment of 1,500.00 succeeded and was stored as TRANSFER, channel UPI |
+| Browser, Admin > Transaction trace | Six lifecycle steps, transactions / audit / failure / account rows, and the four log lines UI_TRANSACTION_RECEIVED, TRANSACTION_CLAIM, TRANSACTION_COMPLETED, UI_TRANSACTION_RESPONSE with masked accounts |
+| Browser, Admin > Reports | Six report cards; Query plan for Report 2 (execution 16.7 ms); Report 6 for one customer: 32 rows with customer total and grand total; CSV export with header and quoted values |
+| Browser, Admin > Account controls | Freeze and KYC pending shown as FROZEN and PENDING; changes logged as ADMIN_ACCOUNT_STATUS_CHANGED and ADMIN_KYC_STATUS_CHANGED; account restored to ACTIVE and VERIFIED afterwards |
+
+The browser checks were run once by script; they are not part of the
+automated test suite (UI-003). Screenshots: new-transaction.png and
+reports.png replaced; admin-trace.png and admin-controls.png added.

@@ -5,6 +5,9 @@ import com.banking.transaction.model.TransactionResult;
 import com.banking.transaction.model.TransactionStatus;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -23,8 +26,12 @@ import static org.junit.jupiter.api.Assertions.*;
  * <p>Runs only when BANKING_BENCHMARK_DB_PASSWORD is set; elsewhere it
  * is reported as skipped. The benchmark database is reset by design.
  */
-@SpringBootTest(properties = "benchmark.warmup-requests=100")
+@SpringBootTest(properties = {
+        "benchmark.warmup-requests=100",
+        // Keep test log lines out of the real UI log in logs/.
+        "logging.file.name=target/test-logs/ui-integration.log"})
 @ActiveProfiles("ui")
+@ExtendWith(OutputCaptureExtension.class)
 @EnabledIfEnvironmentVariable(named = "BANKING_BENCHMARK_DB_PASSWORD",
         matches = ".+")
 class UiIntegrationTest {
@@ -40,6 +47,9 @@ class UiIntegrationTest {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private TransactionTrace trace;
 
     @Test
     void shouldUseBenchmarkDatabaseOnly() {
@@ -168,7 +178,7 @@ class UiIntegrationTest {
     void simulationShouldRejectInvalidSettings() {
 
         assertThrows(IllegalArgumentException.class,
-                () -> operations.startSimulation(50_001, List.of(1)));
+                () -> operations.startSimulation(200_001, List.of(1)));
         assertThrows(IllegalArgumentException.class,
                 () -> operations.startSimulation(100, List.of()));
         assertThrows(IllegalArgumentException.class,
@@ -199,6 +209,117 @@ class UiIntegrationTest {
             Thread.sleep(100);
         }
         throw new AssertionError("Simulation did not finish within 120 s");
+    }
+
+    @Test
+    void adminControlsShouldTriggerFrozenAndKycExceptions() throws Exception {
+
+        simulate(200, 2);
+        Map<String, Object> account = queries.accounts("BMK0000").stream()
+                .filter(a -> "ACTIVE".equals(a.get("status")))
+                .findFirst().orElseThrow();
+        String number = account.get("account_number").toString();
+        long customer = ((Number) account.get("customer_id")).longValue();
+        BigDecimal before = queries.balanceOf(number);
+
+        // Frozen: debit refused, credit accepted.
+        assertEquals("FROZEN",
+                operations.setAccountStatus(number, "frozen").get("status"));
+        assertFailedWith(operations.submit(withdrawal(number, "50.00")),
+                "ACCOUNT_FROZEN");
+        assertEquals(TransactionStatus.SUCCESS, operations.submit(
+                new TransactionRequest("UI-DEP-" + System.nanoTime(), "DEPOSIT",
+                        null, number, "10.00", "BRANCH")).getStatus());
+        operations.setAccountStatus(number, "ACTIVE");
+
+        // KYC pending: debit refused.
+        assertEquals("PENDING",
+                operations.setKycStatus(customer, "PENDING").get("kycStatus"));
+        assertFailedWith(operations.submit(withdrawal(number, "50.00")),
+                "KYC_PENDING");
+        operations.setKycStatus(customer, "VERIFIED");
+        assertEquals(TransactionStatus.SUCCESS,
+                operations.submit(withdrawal(number, "50.00")).getStatus());
+
+        assertEquals(0, before.add(new BigDecimal("10.00"))
+                .subtract(new BigDecimal("50.00"))
+                .compareTo(queries.balanceOf(number)),
+                "Only the deposit and the last withdrawal changed the balance");
+
+        assertThrows(IllegalArgumentException.class,
+                () -> operations.setAccountStatus(number, "CLOSED"));
+        assertThrows(IllegalArgumentException.class,
+                () -> operations.setAccountStatus("NO-SUCH-ACCOUNT", "FROZEN"));
+        assertThrows(IllegalArgumentException.class,
+                () -> operations.setKycStatus(customer, "MAYBE"));
+    }
+
+    /*
+     * The log events are checked in the captured console output. Logback
+     * is configured once per JVM by the first Spring context, so in the
+     * test run the logging.file.name of this context is not applied;
+     * reading the log file is covered by TransactionTraceTest.
+     */
+    @Test
+    void traceShouldFollowUiTransactionFromRequestToDatabaseAndLog(
+            CapturedOutput output) throws Exception {
+
+        simulate(200, 2);
+        String source = queries.accounts("BMK0000").stream()
+                .filter(a -> "ACTIVE".equals(a.get("status")))
+                .findFirst().orElseThrow().get("account_number").toString();
+        TransactionRequest request = withdrawal(source, "12.34");
+        assertEquals(TransactionStatus.SUCCESS,
+                operations.submit(request).getStatus());
+
+        Map<String, Object> t = trace.trace(request.getTransactionId());
+
+        assertEquals(Boolean.TRUE, t.get("found"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> row = (Map<String, Object>) t.get("transaction");
+        assertEquals("SUCCESS", row.get("status"));
+        assertEquals(1, ((List<?>) t.get("audit")).size());
+        assertTrue(((List<?>) t.get("failures")).isEmpty());
+
+        // Every layer logged this transaction, in order.
+        String id = "transactionId=" + request.getTransactionId();
+        List<String> lines = output.getOut().lines()
+                .filter(line -> line.contains(id + " ")
+                        || line.endsWith(id))
+                .toList();
+        List<String> expected = List.of("event=UI_TRANSACTION_RECEIVED",
+                "event=TRANSACTION_CLAIM", "event=TRANSACTION_COMPLETED",
+                "event=UI_TRANSACTION_RESPONSE");
+        int position = -1;
+        for (String event : expected) {
+            int next = -1;
+            for (int i = position + 1; i < lines.size(); i++) {
+                if (lines.get(i).contains(event)) {
+                    next = i;
+                    break;
+                }
+            }
+            assertTrue(next > position,
+                    event + " missing or out of order in:\n"
+                            + String.join("\n", lines));
+            position = next;
+        }
+        assertFalse(String.join("\n", lines).contains(source),
+                "Account numbers must be masked in the log");
+
+        assertEquals(Boolean.FALSE, trace.trace("NO-SUCH-ID").get("found"));
+        assertThrows(IllegalArgumentException.class, () -> trace.trace(" "));
+    }
+
+    private static TransactionRequest withdrawal(String account, String amount) {
+        return new TransactionRequest("UI-WD-" + System.nanoTime(),
+                "WITHDRAWAL", account, null, amount, "ATM");
+    }
+
+    private static void assertFailedWith(TransactionResult result,
+                                         String category) {
+        assertEquals(TransactionStatus.FAILED, result.getStatus());
+        assertEquals(category, String.valueOf(result.getErrorCategory()));
     }
 
     @Test

@@ -810,3 +810,60 @@ fixed with a strictly increasing counter.
 | UI-003: no automated frontend tests | OPEN, LOW |
 | UI-004: input rules in two places | ACCEPTED, server is authoritative |
 | PERF-001: performance test excluded from default run | ACCEPTED, by design |
+
+## Phase 19 - Reviewer Walkthrough Changes (2026-12-05)
+
+### DB-001: Migration 002 Must Be Run on Existing Databases
+
+**Severity:** MEDIUM (setup)
+**Status:** ACCEPTED, documented in README
+
+The application now reads customers.kyc_status and may write status
+FROZEN and channel UPI. A database created from an older schema.sql
+fails at the first locked account read until
+database/migrations/002_frozen_kyc_upi.sql is run as postgres. The
+migration only adds a column with a default and widens three CHECK
+constraints; it deletes nothing.
+
+### UI-005: Admin Changes Have No Login
+
+**Severity:** LOW (local presentation only)
+**Status:** ACCEPTED, same as UI-001
+
+Account controls can freeze accounts and change KYC without a login.
+They write only to banking_benchmark_db, are logged
+(ADMIN_ACCOUNT_STATUS_CHANGED, ADMIN_KYC_STATUS_CHANGED) and the
+server listens on 127.0.0.1 only.
+
+### UI-006: Browser Account Checks Are a Snapshot
+
+**Severity:** LOW
+**Status:** ACCEPTED, by design
+
+The New Transaction page checks account status, KYC and balance
+before sending. Another operation can change them between this check
+and the request, so the browser can pass a request that the server
+then fails. The server repeats every check on the locked row and is
+the authority (UI-004). Account lookups are case-sensitive in the
+browser; the page names the correct spelling.
+
+### LOG-001: Trace Reads Only the Local UI Log
+
+**Severity:** LOW
+**Status:** ACCEPTED
+
+Transaction trace searches the last 8 MB of logs/banking-ui.log. The
+file is not rotated, and older lines, or lines written by the
+benchmark command or tests, are not searched. Simulation runs log
+only errors (ADR-028), so their transactions show database rows but
+few log lines.
+
+### Open Items
+
+| Item | Status |
+|---|---|
+| DB-001: migration 002 on existing databases | ACCEPTED, documented |
+| UI-005: admin changes without login | ACCEPTED, local only |
+| UI-006: browser account checks are a snapshot | ACCEPTED, server authoritative |
+| LOG-001: trace reads only the local UI log | ACCEPTED |
+| UI-003: no automated frontend tests | OPEN, LOW (browser checks run by script, Phase 19) |

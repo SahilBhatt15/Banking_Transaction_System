@@ -21,8 +21,16 @@ import java.util.Random;
  */
 public final class TransactionSimulator {
 
-    private static final TransactionChannel[] CHANNELS =
-            TransactionChannel.values();
+    // An explicit list, not TransactionChannel.values(): UPI was added
+    // later (ADR-027). Keeping the original four channels keeps every
+    // seeded workload, and so every benchmark, identical to earlier
+    // runs.
+    private static final TransactionChannel[] CHANNELS = {
+            TransactionChannel.ATM,
+            TransactionChannel.INTERNET_BANKING,
+            TransactionChannel.MOBILE_BANKING,
+            TransactionChannel.BRANCH
+    };
 
     private enum InvalidVariant {
         NEGATIVE_AMOUNT,

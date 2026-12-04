@@ -115,7 +115,7 @@ class ReportQueriesIntegrationTest extends ProcessingIntegrationTestSupport {
     }
 
     @Test
-    void shouldContainFiveReportsWithExplainSupport() throws IOException {
+    void shouldContainAllReportsWithExplainSupport() throws IOException {
 
         String file = Files.readString(REPORTS_FILE, StandardCharsets.UTF_8);
         Matcher matcher = REPORT_BLOCK.matcher(file);
@@ -123,7 +123,7 @@ class ReportQueriesIntegrationTest extends ProcessingIntegrationTestSupport {
         List<String> names = matcher.results().map(m -> m.group(1)).toList();
         assertEquals(List.of("top_accounts_by_volume", "failures_by_reason",
                 "daily_amount_by_type", "accounts_above_threshold",
-                "customer_history"), names);
+                "customer_history", "amount_by_customer_account"), names);
 
         REPORT_BLOCK.matcher(file).results().forEach(m ->
                 assertTrue(m.group(2).trim().startsWith(":explain_prefix"),
@@ -354,6 +354,54 @@ class ReportQueriesIntegrationTest extends ProcessingIntegrationTestSupport {
         assertEquals(1, a3Rows.size());
         assertHistory(a3Rows.get(0), txId("D2"), "FAILED", "CREDIT",
                 "ACCOUNT_INACTIVE");
+    }
+
+    @Test
+    void amountSummaryShouldGroupByAccountAndTypeWithSubtotals() {
+
+        List<Map<String, Object>> rows = runReport(
+                "amount_by_customer_account",
+                Map.of("filter_customer", String.valueOf(customerId)));
+
+        // A1: deposit 1000 in, withdrawal 200 out, transfers 300 + 400
+        // out. A2: transfers 300 + 50 in. A3: only a FAILED deposit.
+        assertEquals(6, rows.size(), rows.toString());
+        assertSummary(rows.get(0), "DETAIL", a1, "DEPOSIT", 1, "0.00", "1000.00", "1000.00");
+        assertSummary(rows.get(1), "DETAIL", a1, "TRANSFER", 2, "700.00", "0.00", "-700.00");
+        assertSummary(rows.get(2), "DETAIL", a1, "WITHDRAWAL", 1, "200.00", "0.00", "-200.00");
+        assertSummary(rows.get(3), "DETAIL", a2, "TRANSFER", 2, "0.00", "350.00", "350.00");
+        assertSummary(rows.get(4), "CUSTOMER TOTAL", null, null, 6, "900.00", "1350.00", "450.00");
+        assertSummary(rows.get(5), "GRAND TOTAL", null, null, 6, "900.00", "1350.00", "450.00");
+        assertEquals(customerId,
+                ((Number) rows.get(4).get("customer_id")).longValue());
+        assertNull(rows.get(5).get("customer_id"));
+    }
+
+    @Test
+    void amountSummaryShouldFilterByAccountAndType() {
+
+        List<Map<String, Object>> rows = runReport(
+                "amount_by_customer_account",
+                Map.of("filter_account", b1, "filter_type", "TRANSFER"));
+
+        // B1: in 400 from A1, out 50 to A2.
+        assertEquals(3, rows.size(), rows.toString());
+        assertSummary(rows.get(0), "DETAIL", b1, "TRANSFER", 2, "50.00", "400.00", "350.00");
+        assertSummary(rows.get(1), "CUSTOMER TOTAL", null, null, 2, "50.00", "400.00", "350.00");
+        assertEquals(otherCustomerId,
+                ((Number) rows.get(1).get("customer_id")).longValue());
+    }
+
+    private static void assertSummary(Map<String, Object> row, String rowType,
+                                      String account, String type, long count,
+                                      String debit, String credit, String net) {
+        assertEquals(rowType, row.get("row_type"), row.toString());
+        assertEquals(account, row.get("account_number"), row.toString());
+        assertEquals(type, row.get("transaction_type"), row.toString());
+        assertEquals(count, ((Number) row.get("transaction_count")).longValue());
+        assertEquals(0, new BigDecimal(debit).compareTo((BigDecimal) row.get("debit_amount")), row.toString());
+        assertEquals(0, new BigDecimal(credit).compareTo((BigDecimal) row.get("credit_amount")), row.toString());
+        assertEquals(0, new BigDecimal(net).compareTo((BigDecimal) row.get("net_amount")), row.toString());
     }
 
     private static Map<String, Long> counts(List<Map<String, Object>> rows) {

@@ -16,6 +16,8 @@ CREATE TABLE customers (
 
     full_name VARCHAR(100) NOT NULL,
     email VARCHAR(255) NOT NULL,
+    -- PENDING: the customer cannot debit an account (ADR-027)
+    kyc_status VARCHAR(20) NOT NULL DEFAULT 'VERIFIED',
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT pk_customers
@@ -25,7 +27,10 @@ CREATE TABLE customers (
         UNIQUE (email),
 
     CONSTRAINT chk_customer_name
-        CHECK (LENGTH(TRIM(full_name)) > 0)
+        CHECK (LENGTH(TRIM(full_name)) > 0),
+
+    CONSTRAINT chk_customers_kyc_status
+        CHECK (kyc_status IN ('VERIFIED', 'PENDING'))
 );
 
 
@@ -59,8 +64,9 @@ CREATE TABLE accounts (
             AND balance <> 'NaN'::NUMERIC
         ),
 
+    -- FROZEN: debits refused, credits accepted (ADR-027)
     CONSTRAINT chk_accounts_status
-        CHECK (status IN ('ACTIVE', 'INACTIVE'))
+        CHECK (status IN ('ACTIVE', 'INACTIVE', 'FROZEN'))
 );
 
 
@@ -153,7 +159,8 @@ CREATE TABLE transactions (
                     'ATM',
                     'INTERNET_BANKING',
                     'MOBILE_BANKING',
-                    'BRANCH'
+                    'BRANCH',
+                    'UPI'
                 )
                 AND (
                     (

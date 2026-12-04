@@ -77,10 +77,12 @@ function pill(text) {
 
 function label(text) {
     if (!text) return "-";
-    if (text === "ATM") return "ATM";
+    if (text === "ATM" || text === "UPI") return text;
     return String(text).replaceAll("_", " ").toLowerCase()
         .replace(/^\w/, (c) => c.toUpperCase())
-        .replace(/\bid\b/, "ID");
+        .replace(/\bid\b/, "ID")
+        .replace(/\bkyc\b/i, "KYC")
+        .replace(/\bupi\b/i, "UPI");
 }
 
 let toastTimer;
@@ -142,7 +144,10 @@ const TXN_COLUMNS = [
 const loaders = {};
 
 function showTab(name) {
-    if (!document.getElementById(name)) name = "dashboard";
+    if (name === "reports") name = "admin"; // earlier links and bookmarks
+    if (!document.getElementById(name) || !document.getElementById(name).classList.contains("tab-panel")) {
+        name = "dashboard";
+    }
     if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
     document.querySelectorAll("#tabs button").forEach((b) =>
         b.classList.toggle("active", b.dataset.tab === name));
@@ -207,6 +212,9 @@ function updateTypeFields() {
     const type = $("#txn-type").value;
     $("#source-field").classList.toggle("hidden", type === "DEPOSIT");
     $("#destination-field").classList.toggle("hidden", type === "WITHDRAWAL");
+    // A UPI payment is a transfer through the UPI channel (ADR-027).
+    $("#channel-field").classList.toggle("hidden", type === "UPI");
+    $("#upi-note").classList.toggle("hidden", type !== "UPI");
 }
 
 loaders["new-transaction"] = async function () {
@@ -227,16 +235,30 @@ $("#new-id").addEventListener("click", () => ($("#txn-id").value = newTransactio
 // user sees mistakes at once; the server validates every request again
 // and remains the authority (a check here never replaces one there).
 const MAX_AMOUNT = "99999999999999999.99";
+const UPI_LIMIT = "100000.00";
 
-function amountWithinLimit(text) {
-    // Compares decimal strings without floating point.
-    const [whole, fraction = ""] = text.replace(/^\+/, "").split(".");
-    const digits = whole.replace(/^0+(?=\d)/, "");
-    const [maxWhole] = MAX_AMOUNT.split(".");
-    if (digits.length !== maxWhole.length) return digits.length < maxWhole.length;
-    return (digits + fraction.padEnd(2, "0")) <= MAX_AMOUNT.replace(".", "");
+/**
+ * Compares two non-negative decimal strings (at most two decimal
+ * places) without floating point. Returns -1, 0 or 1.
+ */
+function compareDecimal(a, b) {
+    const norm = (text) => {
+        const [whole, fraction = ""] = String(text).replace(/^\+/, "").split(".");
+        return { whole: whole.replace(/^0+(?=\d)/, ""), fraction: fraction.padEnd(2, "0") };
+    };
+    const x = norm(a);
+    const y = norm(b);
+    if (x.whole.length !== y.whole.length) return x.whole.length < y.whole.length ? -1 : 1;
+    const left = x.whole + x.fraction;
+    const right = y.whole + y.fraction;
+    return left === right ? 0 : left < right ? -1 : 1;
 }
 
+function amountWithinLimit(text) {
+    return compareDecimal(text, MAX_AMOUNT) <= 0;
+}
+
+/** Format checks: the same rules as TransactionRequestValidator. */
 function validateTransaction(body) {
     const errors = {};
     const id = body.transactionId;
@@ -262,7 +284,48 @@ function validateTransaction(body) {
     else if (/\.\d{3,}$/.test(amount)) errors.amount = "At most two decimal places.";
     else if (/^\+?0+(\.0+)?$/.test(amount)) errors.amount = "Amount must be greater than zero.";
     else if (!amountWithinLimit(amount)) errors.amount = "Amount exceeds the supported limit.";
+    else if (body.channel === "UPI" && compareDecimal(amount, UPI_LIMIT) > 0) {
+        errors.amount = "A UPI payment is limited to ₹1,00,000.00.";
+    }
     return errors;
+}
+
+/**
+ * Account checks against the current data: the account exists, is not
+ * inactive, and for a debit is not frozen, has verified KYC and enough
+ * balance. This is a snapshot: the server checks the same rules again
+ * on the locked row, which is what makes them safe under concurrency.
+ * Returns { errors, passed } where passed lists the checks shown to the user.
+ */
+async function checkAccounts(body) {
+    const errors = {};
+    const passed = [];
+    const sides = [];
+    if (body.sourceAccountNumber) sides.push({ field: "sourceAccountNumber", debit: true });
+    if (body.destinationAccountNumber) sides.push({ field: "destinationAccountNumber", debit: false });
+    for (const side of sides) {
+        const number = body[side.field];
+        const account = await lookupAccount(number);
+        const name = side.debit ? "Source" : "Destination";
+        if (!account) { errors[side.field] = "Account not found."; continue; }
+        if (account.account_number !== number) {
+            errors[side.field] = "Account numbers are case-sensitive: use " + account.account_number + ".";
+            continue;
+        }
+        if (account.status === "INACTIVE") { errors[side.field] = "Account is inactive."; continue; }
+        passed.push(name + " account " + number + " exists and is " + account.status.toLowerCase());
+        if (side.debit) {
+            if (account.status === "FROZEN") { errors[side.field] = "Account is frozen; debits are not allowed."; continue; }
+            if (account.kyc_status === "PENDING") { errors[side.field] = "Customer KYC is pending; debits are not allowed."; continue; }
+            passed.push("Customer KYC is verified");
+            if (compareDecimal(account.balance, body.amount) < 0) {
+                errors.amount = "Insufficient balance: " + number + " has " + money(account.balance) + ".";
+                continue;
+            }
+            passed.push("Balance " + money(account.balance) + " covers " + money(body.amount));
+        }
+    }
+    return { errors, passed };
 }
 
 function showFieldErrors(errors) {
@@ -278,7 +341,9 @@ function showFieldErrors(errors) {
 $("#txn-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = new FormData(event.target);
-    const type = form.get("transactionType");
+    const selected = form.get("transactionType");
+    const upi = selected === "UPI";
+    const type = upi ? "TRANSFER" : selected;
     const text = (name) => (form.get(name) || "").trim() || null;
     const body = {
         transactionId: text("transactionId"),
@@ -286,25 +351,39 @@ $("#txn-form").addEventListener("submit", async (event) => {
         sourceAccountNumber: type === "DEPOSIT" ? null : text("sourceAccountNumber"),
         destinationAccountNumber: type === "WITHDRAWAL" ? null : text("destinationAccountNumber"),
         amount: text("amount"),
-        channel: form.get("channel")
+        channel: upi ? "UPI" : form.get("channel")
     };
+    const focusFirst = (errors) => {
+        const first = Object.keys(errors)[0];
+        if (first) $("#txn-form [name='" + first + "']").focus();
+        return Boolean(first);
+    };
+    let gate = null;
     if ($("#skip-browser-checks").checked) {
         showFieldErrors({});
     } else {
-        const errors = validateTransaction(body);
-        showFieldErrors(errors);
-        const first = Object.keys(errors)[0];
-        if (first) {
-            $("#txn-form [name='" + first + "']").focus();
+        // Gate 1: input format. Gate 2: account state.
+        const formatErrors = validateTransaction(body);
+        showFieldErrors(formatErrors);
+        if (focusFirst(formatErrors)) return;
+        busy(true, "Checking accounts…");
+        try {
+            gate = await checkAccounts(body);
+        } catch (e) {
+            toast(e.message);
             return;
+        } finally {
+            busy(false);
         }
+        showFieldErrors(gate.errors);
+        if (focusFirst(gate.errors)) return;
     }
     busy(true, "Processing transaction…");
     try {
         const result = await api("/api/transactions", { body });
         const balances = await accountBalances(
             [body.sourceAccountNumber, body.destinationAccountNumber]);
-        showTransactionResult(result, balances);
+        showTransactionResult(result, balances, gate);
     } catch (e) {
         toast(e.message);
     } finally {
@@ -324,7 +403,7 @@ async function accountBalances(numbers) {
     return result;
 }
 
-function showTransactionResult(result, balances) {
+function showTransactionResult(result, balances, gate) {
     const explanation = {
         SUCCESS: "The transaction was committed. Balances, history and audit were updated together.",
         FAILED: "The request was valid but could not complete. It was rolled back, so no balance changed, and the failure was recorded.",
@@ -345,7 +424,29 @@ function showTransactionResult(result, balances) {
             h("dt", null, "Processing time"), h("dd", null, result.durationMs + " ms"),
             balances.map((a) => [
                 h("dt", null, "Balance " + a.account_number),
-                h("dd", null, money(a.balance), " ", pill(a.status))])));
+                h("dd", null, money(a.balance), " ", pill(a.status))])),
+        h("h3", null, "Validation gates"),
+        h("ul", { class: "checks" },
+            gate
+                ? [h("li", null, pill("PASS"), "Browser: input format"),
+                    gate.passed.map((p) => h("li", null, pill("PASS"), "Browser: " + p))]
+                : h("li", null, pill("INFO"), "Browser checks were skipped"),
+            h("li", null, pill(result.status === "REJECTED" ? "FAIL" : "PASS"),
+                "Server: input validation (TransactionRequestValidator)"),
+            result.status !== "REJECTED"
+                ? h("li", null, pill(result.duplicate ? "INFO" : "PASS"),
+                    result.duplicate ? "Server: idempotency (replayed stored outcome)"
+                        : "Server: idempotency (transaction ID claimed once)")
+                : null,
+            result.status !== "REJECTED" && !result.duplicate
+                ? h("li", null, pill(result.status === "SUCCESS" ? "PASS" : "FAIL"),
+                    "Server: account rules on the locked row (exists, active, frozen, KYC, balance)")
+                : null),
+        result.transactionId && result.status !== "REJECTED"
+            ? h("p", null, h("button", { type: "button", class: "link",
+                onclick: () => openTrace(result.transactionId) },
+                "Trace this transaction from the UI to the database →"))
+            : null);
 }
 
 // ---------------------------------------------------------------- concurrency demo
@@ -395,6 +496,11 @@ function seconds(ms) {
         { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " s";
 }
 
+document.querySelectorAll(".quick-sizes [data-requests]").forEach((button) =>
+    button.addEventListener("click", () => {
+        $("#sim-form [name='requests']").value = button.dataset.requests;
+    }));
+
 $("#sim-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const form = new FormData(event.target);
@@ -404,6 +510,10 @@ $("#sim-form").addEventListener("submit", async (event) => {
     };
     if (body.workers.length === 0) {
         toast("Select at least one worker count.");
+        return;
+    }
+    if (!Number.isInteger(body.requests) || body.requests < 1 || body.requests > 200000) {
+        toast("Requests per run must be a whole number from 1 to 2,00,000.");
         return;
     }
     if (!confirm("This deletes all data in banking_benchmark_db and runs "
@@ -540,6 +650,7 @@ async function loadAccounts(prefix) {
         { key: "customer_name", title: "Customer" },
         { key: "customer_id", title: "Customer ID", num: true },
         { key: "status", title: "Status", render: pill },
+        { key: "kyc_status", title: "KYC", render: pill },
         { key: "balance", title: "Balance", num: true, render: money },
         { key: "updated_at", title: "Last updated", render: dateTime }
     ], (row) => {
@@ -562,7 +673,10 @@ loaders.transactions = async function () {
     const form = $("#txn-filter").elements;
     const query = new URLSearchParams({ status: form.status.value, account: form.account.value });
     const rows = await api("/api/transactions?" + query);
-    $("#txn-table").replaceChildren(table(rows, TXN_COLUMNS));
+    // Clicking a row with a transaction ID opens its trace in Admin.
+    $("#txn-table").replaceChildren(table(rows, TXN_COLUMNS,
+        (row) => row.transaction_id ? openTrace(row.transaction_id)
+            : toast("A rejected request is stored without its ID (ADR-020), so it cannot be traced by ID.", "info")));
 };
 
 $("#txn-filter").addEventListener("submit", (event) => {
@@ -570,9 +684,31 @@ $("#txn-filter").addEventListener("submit", (event) => {
     loaders.transactions().catch((e) => toast(e.message));
 });
 
-// ---------------------------------------------------------------- reports
+// ---------------------------------------------------------------- admin
+
+// Admin sub-sections: Reports, Transaction trace, Account controls.
+function showAdminSub(id) {
+    document.querySelectorAll("#admin-subtabs button").forEach((b) =>
+        b.classList.toggle("active", b.dataset.sub === id));
+    document.querySelectorAll("#admin .admin-sub").forEach((s) =>
+        s.classList.toggle("hidden", s.id !== id));
+}
+document.querySelectorAll("#admin-subtabs button").forEach((b) =>
+    b.addEventListener("click", () => showAdminSub(b.dataset.sub)));
+
+// ----- reports
+
+const REPORT_INFO = {
+    top_accounts_by_volume: "Most active accounts, ranked by successful transactions.",
+    failures_by_reason: "Failed and rejected transactions, grouped by reason.",
+    daily_amount_by_type: "Daily totals of successful deposits, withdrawals and transfers.",
+    accounts_above_threshold: "Accounts with more than N successful transactions.",
+    customer_history: "Every transaction of one customer, including failures.",
+    amount_by_customer_account: "Amount by customer, account and type, with subtotals."
+};
 
 let reportsLoaded = false;
+let lastReport = null; // { name, title, rows } for CSV export
 
 // A parameter's data-for lists the reports that use it; "*" means all.
 function paramApplies(param, name) {
@@ -580,19 +716,29 @@ function paramApplies(param, name) {
     return reports.includes("*") || reports.includes(name);
 }
 
-function updateReportParams() {
-    const name = $("#report-name").value;
+function selectReport(name) {
+    $("#report-name").value = name;
+    document.querySelectorAll("#report-cards .report-card").forEach((c) =>
+        c.classList.toggle("active", c.dataset.report === name));
     document.querySelectorAll("#report-form .param").forEach((p) =>
         p.classList.toggle("hidden", !paramApplies(p, name)));
 }
 
-loaders.reports = async function () {
+loaders.admin = async function () {
     if (!reportsLoaded) {
         const list = await api("/api/reports");
         $("#report-name").replaceChildren(...list.map((r, i) =>
             h("option", { value: r.name }, (i + 1) + ". " + r.title)));
+        $("#report-cards").replaceChildren(...list.map((r, i) =>
+            h("button", {
+                type: "button", class: "report-card", "data-report": r.name,
+                onclick: () => selectReport(r.name)
+            },
+                h("span", { class: "report-no" }, "Report " + (i + 1)),
+                h("strong", null, r.title),
+                h("span", { class: "muted" }, REPORT_INFO[r.name] || ""))));
         reportsLoaded = true;
-        updateReportParams();
+        selectReport(list[0].name);
     }
     const accounts = await api("/api/accounts");
     // Default to a simulated customer with active accounts: they have a
@@ -609,13 +755,12 @@ loaders.reports = async function () {
     }
 };
 
+$("#report-name").addEventListener("change", () => selectReport($("#report-name").value));
+
 const FILTER_NAMES = { transaction_type: "Type", customer_id: "Customer", account_number: "Account" };
 
-$("#report-name").addEventListener("change", updateReportParams);
-
-$("#report-form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const name = $("#report-name").value;
+/** Reads the visible parameters; returns null if a required one is missing. */
+function reportQuery(name) {
     const query = new URLSearchParams();
     document.querySelectorAll("#report-form .param").forEach((p) => {
         if (!paramApplies(p, name)) return;
@@ -626,33 +771,261 @@ $("#report-form").addEventListener("submit", async (event) => {
     if (name === "customer_history" && !query.get("customer_id")) {
         toast("Enter a customer ID for this report.");
         $("#customer-id").focus();
-        return;
+        return null;
     }
+    return query;
+}
+
+function reportColumns(keys) {
+    const moneyKeys = /amount|balance|volume/;
+    return keys.map((k) => ({
+        key: k,
+        title: label(k),
+        num: moneyKeys.test(k) || /_count$|_id$|^percent/.test(k),
+        render: moneyKeys.test(k) ? money
+            : /status$/.test(k) ? pill
+            : k === "row_type" ? (v) => (v === "DETAIL" ? label(v) : h("strong", null, label(v)))
+            : /_at$|_seen$/.test(k) ? dateTime : null
+    }));
+}
+
+$("#report-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const name = $("#report-name").value;
+    const query = reportQuery(name);
+    if (!query) return;
     const filters = Object.keys(FILTER_NAMES)
         .filter((k) => query.get(k) && !(k === "customer_id" && name === "customer_history"))
         .map((k) => FILTER_NAMES[k] + ": " + query.get(k));
     busy(true, "Running report…");
     try {
         const rows = await api("/api/reports/" + encodeURIComponent(name) + "?" + query);
+        const title = $("#report-name").selectedOptions[0].textContent;
+        lastReport = { name, title, rows };
         const keys = rows.length ? Object.keys(rows[0]) : [];
-        const moneyKeys = /amount|balance|volume/;
         $("#report-result").classList.remove("hidden");
         $("#report-result").replaceChildren(
-            h("h2", null, $("#report-name").selectedOptions[0].textContent),
+            h("h2", null, title),
             h("p", { class: "muted" }, count(rows.length) + " row(s)"
                 + (filters.length ? " · Filters: " + filters.join(", ") : " · No filters")),
-            table(rows, keys.map((k) => ({
-                key: k,
-                title: label(k),
-                num: moneyKeys.test(k) || /_count$|_id$|^percent/.test(k),
-                render: moneyKeys.test(k) ? money
-                    : /status$/.test(k) ? pill
-                    : /_at$|_seen$/.test(k) ? dateTime : null
-            }))));
+            table(rows, reportColumns(keys)));
     } catch (e) {
         toast(e.message);
     } finally {
         busy(false);
+        $("#report-csv").disabled = !lastReport || lastReport.rows.length === 0;
+    }
+});
+
+$("#report-plan").addEventListener("click", async () => {
+    const name = $("#report-name").value;
+    const query = reportQuery(name);
+    if (!query) return;
+    busy(true, "Running EXPLAIN (ANALYZE, BUFFERS)…");
+    try {
+        const lines = await api("/api/reports/" + encodeURIComponent(name) + "/plan?" + query);
+        $("#report-result").classList.remove("hidden");
+        $("#report-result").replaceChildren(
+            h("h2", null, "Query plan: " + $("#report-name").selectedOptions[0].textContent),
+            h("p", { class: "muted" }, "EXPLAIN (ANALYZE, BUFFERS) of the same SQL with the same filters. "
+                + "The query is executed to measure it; reports only read data."),
+            h("pre", { class: "plan" }, lines.join("\n")));
+    } catch (e) {
+        toast(e.message);
+    } finally {
+        busy(false);
+        $("#report-csv").disabled = !lastReport || lastReport.rows.length === 0;
+    }
+});
+
+function csvCell(value) {
+    if (value === null || value === undefined) return "";
+    const text = String(value);
+    // Quote every field; neutralise spreadsheet formulas.
+    const safe = /^[=+\-@]/.test(text) && !/^-?\d/.test(text) ? "'" + text : text;
+    return '"' + safe.replaceAll('"', '""') + '"';
+}
+
+$("#report-csv").addEventListener("click", () => {
+    if (!lastReport || lastReport.rows.length === 0) return;
+    const keys = Object.keys(lastReport.rows[0]);
+    const lines = [keys.map(csvCell).join(",")]
+        .concat(lastReport.rows.map((r) => keys.map((k) => csvCell(r[k])).join(",")));
+    const blob = new Blob([lines.join("\r\n") + "\r\n"], { type: "text/csv;charset=utf-8" });
+    const link = h("a", { href: URL.createObjectURL(blob), download: lastReport.name + ".csv" });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+
+// ----- transaction trace
+
+function openTrace(transactionId) {
+    showTab("admin");
+    showAdminSub("admin-trace");
+    $("#trace-id").value = transactionId;
+    runTrace(transactionId);
+}
+
+async function runTrace(transactionId) {
+    if (!transactionId) {
+        toast("Enter a transaction ID.");
+        return;
+    }
+    busy(true, "Tracing transaction…");
+    try {
+        const t = await api("/api/admin/trace?transactionId=" + encodeURIComponent(transactionId));
+        $("#trace-result").replaceChildren(...renderTrace(t));
+    } catch (e) {
+        toast(e.message);
+    } finally {
+        busy(false);
+    }
+}
+
+$("#trace-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    runTrace($("#trace-id").value.trim());
+});
+
+function step(title, detail, state) {
+    return h("li", { class: "step " + (state || "") },
+        h("span", { class: "step-dot" }),
+        h("div", null, h("strong", null, title), h("div", { class: "muted" }, detail)));
+}
+
+// "2026-12-05T03:57:48.400+05:30  INFO 632 --- [app] [thread] c.b.t.w.UiOperations   : msg"
+// becomes "03:57:48.400 INFO [thread] UiOperations: msg"; other lines are kept.
+function shortLogLine(line) {
+    const m = /^\S*T(\S+?)[+-]\d\d:\d\d\s+(\w+)\s+\d+\s+---\s+\[[^\]]*\]\s+\[\s*([^\]]*)\]\s+(\S+)\s*:\s(.*)$/.exec(line);
+    return m ? m[1] + " " + m[2] + " [" + m[3] + "] " + m[4].split(".").pop() + ": " + m[5] : line;
+}
+
+function renderTrace(t) {
+    const logs = h("div", { class: "panel" },
+        h("h2", null, "Application log lines"),
+        h("p", { class: "muted" }, t.logFile
+            ? "From " + t.logFile + ", in order. Account numbers are masked in logs."
+            : "No log file is configured."),
+        t.logLines.length
+            ? h("pre", { class: "plan log" }, t.logLines.map(shortLogLine).join("\n"))
+            : h("div", { class: "empty" }, "No log lines with this transaction ID."));
+
+    if (!t.found) {
+        return [h("div", { class: "notice" },
+            "No transaction row has this ID. A REJECTED request does not reserve its ID "
+            + "(ADR-020): it is stored without one. Find it under Transactions, status Rejected."),
+            logs];
+    }
+    const x = t.transaction;
+    const failure = t.failures[0];
+    const audit = t.audit[0];
+    const finalState = x.status === "SUCCESS" ? "ok" : x.status === "PROCESSING" ? "" : "bad";
+    return [
+        h("div", { class: "panel" },
+            h("div", { class: "result-head" }, h("h2", null, "Lifecycle of " + x.transaction_id), pill(x.status)),
+            h("ol", { class: "timeline" },
+                step("1. Request received", "Type " + label(x.transaction_type) + ", channel "
+                    + label(x.channel) + ", amount " + money(x.amount ?? x.requested_amount), "ok"),
+                step("2. Input validated", "TransactionRequestValidator: type, channel, account number format and amount are valid.", "ok"),
+                step("3. Transaction ID claimed (idempotency)",
+                    "Row " + x.internal_id + " inserted as PROCESSING at " + dateTime(x.created_at)
+                    + ". A repeat of this ID can no longer move money.", "ok"),
+                step("4. Accounts locked and checked",
+                    "SELECT … FOR UPDATE on the account rows, then status, KYC and balance checks"
+                    + (failure ? ": " + label(failure.error_category) : ": passed."),
+                    failure ? "bad" : "ok"),
+                step(x.status === "SUCCESS" ? "5. Balances updated and committed"
+                        : "5. Rolled back; failure recorded",
+                    x.status === "SUCCESS"
+                        ? "Balance updates, transaction row and audit row committed in one database transaction."
+                        : (failure ? failure.failure_reason : "No balance changed."), finalState),
+                step("6. Final status " + x.status,
+                    "Processed at " + dateTime(x.processed_at)
+                    + (x.processing_ms != null ? " (" + x.processing_ms + " ms after the claim)" : "")
+                    + (audit ? ". Audit: " + audit.event_type + " on thread " + audit.thread_name : ""),
+                    finalState))),
+        h("div", { class: "panel" },
+            h("h2", null, "Database rows"),
+            h("h3", null, "transactions"),
+            table([x], Object.keys(x).map((k) => ({ key: k, title: label(k),
+                render: /_at$/.test(k) ? dateTime : /status/.test(k) ? pill : null }))),
+            h("h3", null, "transaction_audit"),
+            table(t.audit, ["event_type", "result", "thread_name", "duration_ms", "message", "created_at"]
+                .map((k) => ({ key: k, title: label(k), render: k === "created_at" ? dateTime : k === "result" ? pill : null }))),
+            h("h3", null, "failed_transactions"),
+            table(t.failures, ["error_category", "failure_reason", "created_at"]
+                .map((k) => ({ key: k, title: label(k), render: k === "created_at" ? dateTime : null }))),
+            h("h3", null, "Accounts now"),
+            table(t.accounts, [
+                { key: "account_number", title: "Account" },
+                { key: "customer_name", title: "Customer" },
+                { key: "status", title: "Status", render: pill },
+                { key: "kyc_status", title: "KYC", render: pill },
+                { key: "balance", title: "Balance", num: true, render: money }])),
+        logs];
+}
+
+// ----- account controls
+
+async function lookupAccount(number) {
+    const rows = await api("/api/accounts?prefix=" + encodeURIComponent(number));
+    return rows.find((a) => a.account_number === number.toUpperCase()) || null;
+}
+
+async function showControls(number) {
+    const account = await lookupAccount(number);
+    if (!account) {
+        $("#control-result").replaceChildren(h("div", { class: "notice" }, "Account " + number + " was not found."));
+        return;
+    }
+    const action = (text, cls, handler) => h("button", { type: "button", class: "btn " + cls, onclick: handler }, text);
+    const setStatus = (status) => adminChange("/api/admin/accounts/" + encodeURIComponent(account.account_number) + "/status",
+        { status }, account.account_number);
+    const setKyc = (kycStatus) => adminChange("/api/admin/customers/" + account.customer_id + "/kyc",
+        { kycStatus }, account.account_number);
+    $("#control-result").replaceChildren(h("div", { class: "panel" },
+        h("h2", null, "Account " + account.account_number),
+        h("dl", { class: "kv" },
+            h("dt", null, "Customer"), h("dd", null, account.customer_name + " (ID " + account.customer_id + ")"),
+            h("dt", null, "Balance"), h("dd", null, money(account.balance)),
+            h("dt", null, "Account status"), h("dd", null, pill(account.status)),
+            h("dt", null, "Customer KYC"), h("dd", null, pill(account.kyc_status))),
+        h("h3", null, "Account status"),
+        h("div", { class: "actions" },
+            account.status !== "FROZEN" ? action("Freeze account", "danger", () => setStatus("FROZEN")) : null,
+            account.status !== "ACTIVE" ? action("Activate account", "primary", () => setStatus("ACTIVE")) : null,
+            account.status !== "INACTIVE" ? action("Mark inactive", "secondary", () => setStatus("INACTIVE")) : null),
+        h("h3", null, "Customer KYC (applies to all accounts of this customer)"),
+        h("div", { class: "actions" },
+            account.kyc_status !== "PENDING" ? action("Set KYC pending", "danger", () => setKyc("PENDING")) : null,
+            account.kyc_status !== "VERIFIED" ? action("Mark KYC verified", "primary", () => setKyc("VERIFIED")) : null),
+        h("p", { class: "hint" }, "Then try a withdrawal from this account under New Transaction: it fails with "
+            + "Account frozen or KYC pending, and the balance does not change. A deposit still succeeds.")));
+}
+
+async function adminChange(path, body, accountNumber) {
+    busy(true, "Saving…");
+    try {
+        await api(path, { body });
+        toast("Saved. The change is in the log.", "info");
+        await showControls(accountNumber);
+    } catch (e) {
+        toast(e.message);
+    } finally {
+        busy(false);
+    }
+}
+
+$("#control-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const number = $("#control-account").value.trim();
+    if (!number) return;
+    try {
+        await showControls(number);
+    } catch (e) {
+        toast(e.message);
     }
 });
 

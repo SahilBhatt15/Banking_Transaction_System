@@ -23,7 +23,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Runs the five mandatory reports for the UI (ADR-024).
+ * Runs the five mandatory reports, and the admin summary report
+ * (ADR-029), for the UI (ADR-024).
  *
  * <p>The SQL is read from database/reports.sql, the same file that psql
  * runs and that ReportQueriesIntegrationTest verifies, so there is only
@@ -53,6 +54,8 @@ public class ReportQueries {
                 "Accounts with more than N transactions");
         titles.put("customer_history",
                 "Complete transaction history of a customer");
+        titles.put("amount_by_customer_account",
+                "Transaction amount by customer, account and type");
         TITLES = Map.copyOf(titles);
         ORDER = List.copyOf(titles.keySet());
     }
@@ -91,10 +94,31 @@ public class ReportQueries {
      */
     public List<Map<String, Object>> run(String name,
                                          Map<String, String> params) {
+        String sql = sqlFor(name);
+        return jdbc.queryForList(sql, bind(name, params));
+    }
+
+    /**
+     * The execution plan of one report, measured by running it:
+     * EXPLAIN (ANALYZE, BUFFERS), the same prefix that reports.sql uses
+     * with psql. The reports are read-only SELECT statements, so
+     * running them for the plan changes no data.
+     */
+    public List<String> explain(String name, Map<String, String> params) {
+        String sql = "EXPLAIN (ANALYZE, BUFFERS) " + sqlFor(name);
+        return jdbc.queryForList(sql, bind(name, params), String.class);
+    }
+
+    private String sqlFor(String name) {
         String sql = sqlByName.get(name);
         if (sql == null) {
             throw new IllegalArgumentException("Unknown report");
         }
+        return sql;
+    }
+
+    private static Map<String, Object> bind(String name,
+                                            Map<String, String> params) {
         long customer = positiveLong(params.get("customer_id"), 0L,
                 "customer_id");
         if ("customer_history".equals(name) && customer == 0L) {
@@ -111,7 +135,7 @@ public class ReportQueries {
         bound.put("filter_type", transactionType(params.get("transaction_type")));
         bound.put("filter_customer", customer == 0L ? "" : String.valueOf(customer));
         bound.put("filter_account", accountNumber(params.get("account_number")));
-        return jdbc.queryForList(sql, bound);
+        return bound;
     }
 
     private static String transactionType(String value) {

@@ -26,7 +26,7 @@
     <button data-tab="simulation">Simulation</button>
     <button data-tab="accounts">Accounts</button>
     <button data-tab="transactions">Transactions</button>
-    <button data-tab="reports">Reports</button>
+    <button data-tab="admin">Admin</button>
 </nav>
 
 <main>
@@ -61,6 +61,7 @@
                         <option value="DEPOSIT">Deposit</option>
                         <option value="WITHDRAWAL">Withdrawal</option>
                         <option value="TRANSFER" selected>Transfer</option>
+                        <option value="UPI">UPI payment</option>
                     </select>
                 </label>
                 <label id="source-field">Source account
@@ -75,7 +76,7 @@
                     <input name="amount" placeholder="e.g. 2500.00" inputmode="decimal">
                     <span class="field-error" data-error-for="amount"></span>
                 </label>
-                <label>Channel
+                <label id="channel-field">Channel
                     <select name="channel">
                         <option value="INTERNET_BANKING">Internet banking</option>
                         <option value="MOBILE_BANKING">Mobile banking</option>
@@ -83,6 +84,8 @@
                         <option value="BRANCH">Branch</option>
                     </select>
                 </label>
+                <p class="hint hidden" id="upi-note">A UPI payment is a transfer through the
+                    UPI channel, limited to ₹1,00,000 per payment.</p>
                 <label>Transaction ID
                     <span class="inline">
                         <input name="transactionId" id="txn-id" maxlength="100">
@@ -136,9 +139,14 @@
                 the same workload is replayed, so the runs differ only in the number of
                 threads. A short warm-up run comes first and is not measured.</p>
             <form class="form row" id="sim-form">
-                <label>Requests per run
-                    <input name="requests" type="number" min="1" max="50000" value="50000">
+                <label>Requests per run (50,000+ supported)
+                    <input name="requests" type="number" min="1" max="200000" step="1" value="50000">
                 </label>
+                <div class="actions quick-sizes">
+                    <button type="button" class="btn secondary" data-requests="50000">50,000</button>
+                    <button type="button" class="btn secondary" data-requests="100000">1,00,000</button>
+                    <button type="button" class="btn secondary" data-requests="200000">2,00,000</button>
+                </div>
                 <fieldset class="worker-choice">
                     <legend>Worker threads</legend>
                     <label><input type="checkbox" name="workers" value="1" checked> 1</label>
@@ -150,7 +158,8 @@
                     <button type="submit" class="btn primary" id="sim-start">Reset and run</button>
                 </div>
             </form>
-            <p class="hint">50,000 requests with 1, 5, 10 and 20 workers takes about 2 to 3 minutes.
+            <p class="hint">Any size from 1 to 2,00,000 requests per run. 50,000 requests with
+                1, 5, 10 and 20 workers takes about 2 to 3 minutes; 1,00,000 about twice as long.
                 Progress is shown below; the page can be refreshed.</p>
         </div>
 
@@ -211,48 +220,90 @@
         <div class="panel" id="txn-table"></div>
     </section>
 
-    <!-- Reports -->
-    <section id="reports" class="tab-panel">
-        <div class="section-head"><h1>Reports</h1></div>
-        <div class="panel">
-            <p class="muted">The five mandatory reports. The SQL is read from
-                <code>database/reports.sql</code>, the same file used with psql.</p>
-            <form class="form row" id="report-form">
-                <label>Report
-                    <select name="name" id="report-name"></select>
-                </label>
-                <label class="param hidden" data-for="accounts_above_threshold">More than N transactions
-                    <input name="min_transactions" type="number" min="0" value="100">
-                </label>
-                <label class="param hidden" data-for="customer_history">Customer ID (required)
-                    <input name="customer_id" type="number" min="1" id="customer-id">
-                </label>
-                <label class="param hidden" data-for="*">Transaction type
-                    <select name="transaction_type">
-                        <option value="">All types</option>
-                        <option value="DEPOSIT">Deposit</option>
-                        <option value="WITHDRAWAL">Withdrawal</option>
-                        <option value="TRANSFER">Transfer</option>
-                    </select>
-                </label>
-                <label class="param hidden" data-for="top_accounts_by_volume failures_by_reason daily_amount_by_type accounts_above_threshold">Customer ID
-                    <input name="customer_id" type="number" min="1" placeholder="All customers">
-                </label>
-                <label class="param hidden" data-for="*">Account number
-                    <input name="account_number" maxlength="30" placeholder="All accounts" list="account-options">
-                </label>
-                <label class="param hidden" data-for="daily_amount_by_type">From
-                    <input name="from_date" type="date">
-                </label>
-                <label class="param hidden" data-for="daily_amount_by_type">To
-                    <input name="to_date" type="date">
-                </label>
-                <div class="actions">
-                    <button type="submit" class="btn primary">Run report</button>
-                </div>
-            </form>
+    <!-- Admin: branch manager view (ADR-029) -->
+    <section id="admin" class="tab-panel">
+        <div class="section-head">
+            <div>
+                <h1>Admin</h1>
+                <p class="hint">Branch manager view: reports, transaction tracking and account controls.</p>
+            </div>
+            <div class="subtabs" id="admin-subtabs">
+                <button type="button" data-sub="admin-reports" class="active">Reports</button>
+                <button type="button" data-sub="admin-trace">Transaction trace</button>
+                <button type="button" data-sub="admin-controls">Account controls</button>
+            </div>
         </div>
-        <div class="panel hidden" id="report-result"></div>
+
+        <div class="admin-sub" id="admin-reports">
+            <div class="report-cards" id="report-cards"></div>
+            <div class="panel">
+                <p class="muted">The SQL is read from <code>database/reports.sql</code>, the same file
+                    used with psql. Filters are optional; leave a field empty to include everything.</p>
+                <form class="form row" id="report-form">
+                    <label>Report
+                        <select name="name" id="report-name"></select>
+                    </label>
+                    <label class="param hidden" data-for="accounts_above_threshold">More than N transactions
+                        <input name="min_transactions" type="number" min="0" value="100">
+                    </label>
+                    <label class="param hidden" data-for="customer_history">Customer ID (required)
+                        <input name="customer_id" type="number" min="1" id="customer-id">
+                    </label>
+                    <label class="param hidden" data-for="*">Transaction type
+                        <select name="transaction_type">
+                            <option value="">All types</option>
+                            <option value="DEPOSIT">Deposit</option>
+                            <option value="WITHDRAWAL">Withdrawal</option>
+                            <option value="TRANSFER">Transfer (incl. UPI)</option>
+                        </select>
+                    </label>
+                    <label class="param hidden" data-for="top_accounts_by_volume failures_by_reason daily_amount_by_type accounts_above_threshold amount_by_customer_account">Customer ID
+                        <input name="customer_id" type="number" min="1" placeholder="All customers">
+                    </label>
+                    <label class="param hidden" data-for="*">Account number
+                        <input name="account_number" maxlength="30" placeholder="All accounts" list="account-options">
+                    </label>
+                    <label class="param hidden" data-for="daily_amount_by_type">From
+                        <input name="from_date" type="date">
+                    </label>
+                    <label class="param hidden" data-for="daily_amount_by_type">To
+                        <input name="to_date" type="date">
+                    </label>
+                    <div class="actions">
+                        <button type="submit" class="btn primary">Run report</button>
+                        <button type="button" class="btn secondary" id="report-plan">Query plan</button>
+                        <button type="button" class="btn secondary" id="report-csv" disabled>Export CSV</button>
+                    </div>
+                </form>
+            </div>
+            <div class="panel hidden" id="report-result"></div>
+        </div>
+
+        <div class="admin-sub hidden" id="admin-trace">
+            <div class="panel">
+                <p class="muted">Follows one transaction from the UI request to the database: the
+                    transaction row, its audit record, any failure record, the accounts involved, and
+                    every application log line with its transaction ID.</p>
+                <form class="search" id="trace-form">
+                    <input name="transactionId" id="trace-id" placeholder="Transaction ID, e.g. UI-…" maxlength="100">
+                    <button type="submit" class="btn primary">Trace</button>
+                </form>
+            </div>
+            <div id="trace-result"></div>
+        </div>
+
+        <div class="admin-sub hidden" id="admin-controls">
+            <div class="panel">
+                <p class="muted">Freeze an account or mark a customer's KYC as pending to see the
+                    custom exceptions: a frozen account or a customer with pending KYC cannot be
+                    debited, but can still receive money. Every change is logged.</p>
+                <form class="search" id="control-form">
+                    <input name="account" id="control-account" placeholder="Account number, e.g. BMK000100" maxlength="30" list="account-options">
+                    <button type="submit" class="btn primary">Look up</button>
+                </form>
+            </div>
+            <div id="control-result"></div>
+        </div>
     </section>
 
 </main>

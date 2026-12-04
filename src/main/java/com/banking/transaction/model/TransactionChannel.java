@@ -5,5 +5,7 @@ public enum TransactionChannel {
     ATM,
     INTERNET_BANKING,
     MOBILE_BANKING,
-    BRANCH
+    BRANCH,
+    /** UPI payments; allowed for transfers only (ADR-027). */
+    UPI
 }

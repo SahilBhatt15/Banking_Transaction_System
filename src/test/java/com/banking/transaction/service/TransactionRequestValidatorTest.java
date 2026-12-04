@@ -356,6 +356,45 @@ class TransactionRequestValidatorTest {
                 result.getChannel());
     }
 
+    @Test
+    void shouldAcceptUpiTransferUpToTheLimit() {
+
+        ValidatedTransaction result = validator.validate(new TransactionRequest(
+                "UPI1", "TRANSFER", "ACC1", "ACC2", "100000.00", "upi"));
+
+        assertEquals(TransactionChannel.UPI, result.getChannel());
+        assertEquals(new BigDecimal("100000.00"), result.getAmount());
+    }
+
+    @Test
+    void shouldRejectUpiAboveTheLimit() {
+
+        assertInvalid(new TransactionRequest(
+                "UPI2", "TRANSFER", "ACC1", "ACC2", "100000.01", "UPI"),
+                ErrorCategory.UPI_LIMIT_EXCEEDED);
+    }
+
+    @Test
+    void shouldRejectUpiForDepositAndWithdrawal() {
+
+        assertInvalid(new TransactionRequest(
+                "UPI3", "DEPOSIT", null, "ACC1", "10.00", "UPI"),
+                ErrorCategory.INVALID_CHANNEL);
+        assertInvalid(new TransactionRequest(
+                "UPI4", "WITHDRAWAL", "ACC1", null, "10.00", "UPI"),
+                ErrorCategory.INVALID_CHANNEL);
+    }
+
+    @Test
+    void upiLimitShouldNotApplyToOtherChannels() {
+
+        ValidatedTransaction result = validator.validate(new TransactionRequest(
+                "UPI5", "TRANSFER", "ACC1", "ACC2", "500000.00",
+                "INTERNET_BANKING"));
+
+        assertEquals(new BigDecimal("500000.00"), result.getAmount());
+    }
+
     private void assertInvalid(
             TransactionRequest request,
             ErrorCategory expectedCategory) {

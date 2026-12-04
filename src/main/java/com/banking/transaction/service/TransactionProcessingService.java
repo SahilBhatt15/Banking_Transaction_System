@@ -1,6 +1,8 @@
 package com.banking.transaction.service;
 
+import com.banking.transaction.exception.AccountFrozenException;
 import com.banking.transaction.exception.AccountInactiveException;
+import com.banking.transaction.exception.KycPendingException;
 import com.banking.transaction.exception.AccountNotFoundException;
 import com.banking.transaction.exception.BalanceLimitExceededException;
 import com.banking.transaction.exception.BankingException;
@@ -10,6 +12,7 @@ import com.banking.transaction.model.Account;
 import com.banking.transaction.model.AccountStatus;
 import com.banking.transaction.model.ErrorCategory;
 import com.banking.transaction.model.FailedTransaction;
+import com.banking.transaction.model.KycStatus;
 import com.banking.transaction.model.TransactionClaimResult;
 import com.banking.transaction.model.TransactionRequest;
 import com.banking.transaction.model.TransactionResult;
@@ -188,7 +191,8 @@ public class TransactionProcessingService {
                                 long startNanos) {
 
         String accountNumber = transaction.getDestinationAccountNumber();
-        Account account = lockActiveAccount(accountNumber);
+        Account account = lockAccount(resolveAccountId(accountNumber));
+        requireCanCredit(account);
 
         BigDecimal newBalance =
                 account.getBalance().add(transaction.getAmount());
@@ -226,7 +230,8 @@ public class TransactionProcessingService {
                                    long startNanos) {
 
         String accountNumber = transaction.getSourceAccountNumber();
-        Account account = lockActiveAccount(accountNumber);
+        Account account = lockAccount(resolveAccountId(accountNumber));
+        requireCanDebit(account);
 
         if (account.getBalance().compareTo(transaction.getAmount()) < 0) {
             throw new InsufficientBalanceException(accountNumber,
@@ -282,8 +287,8 @@ public class TransactionProcessingService {
         Account destination = firstLocked.getAccountId() == sourceId
                 ? secondLocked : firstLocked;
 
-        requireActive(source);
-        requireActive(destination);
+        requireCanDebit(source);
+        requireCanCredit(destination);
 
         if (source.getBalance().compareTo(transaction.getAmount()) < 0) {
             throw new InsufficientBalanceException(sourceNumber,
@@ -320,17 +325,6 @@ public class TransactionProcessingService {
                 "Transfer completed; both balances recorded");
     }
 
-    /**
-     * Resolves the account, then locks its row. The status is checked
-     * after locking so that it reflects the current committed state.
-     */
-    private Account lockActiveAccount(String accountNumber) {
-
-        Account locked = lockAccount(resolveAccountId(accountNumber));
-        requireActive(locked);
-        return locked;
-    }
-
     /** Non-locking lookup used only to find the internal ID. */
     private long resolveAccountId(String accountNumber) {
 
@@ -357,9 +351,38 @@ public class TransactionProcessingService {
         return locked;
     }
 
-    private static void requireActive(Account account) {
+    /*
+     * Account rules, checked on the locked row so that they reflect the
+     * current committed state (ADR-027):
+     *
+     *   status / KYC        debit (money out)   credit (money in)
+     *   ACTIVE, VERIFIED    allowed             allowed
+     *   INACTIVE            ACCOUNT_INACTIVE    ACCOUNT_INACTIVE
+     *   FROZEN              ACCOUNT_FROZEN      allowed
+     *   KYC PENDING         KYC_PENDING         allowed
+     */
 
-        if (account.getStatus() != AccountStatus.ACTIVE) {
+    private static void requireCanDebit(Account account) {
+
+        String number = account.getAccountNumber();
+
+        switch (account.getStatus()) {
+            case INACTIVE -> throw new AccountInactiveException(number);
+            case FROZEN -> throw new AccountFrozenException(number);
+            case ACTIVE -> { }
+        }
+        if (account.getCustomerKycStatus() == null) {
+            throw new IllegalStateException(
+                    "KYC status not loaded for account " + number);
+        }
+        if (account.getCustomerKycStatus() == KycStatus.PENDING) {
+            throw new KycPendingException(number);
+        }
+    }
+
+    private static void requireCanCredit(Account account) {
+
+        if (account.getStatus() == AccountStatus.INACTIVE) {
             throw new AccountInactiveException(account.getAccountNumber());
         }
     }

@@ -1,6 +1,6 @@
 -- ============================================================
 -- Multi-Threaded Banking Transaction Processing System
--- Analytical Reports (SQL-06 to SQL-10)
+-- Analytical Reports (SQL-06 to SQL-10, and admin Report 6)
 -- Database: PostgreSQL
 -- ============================================================
 --
@@ -348,6 +348,71 @@ LEFT JOIN LATERAL (
 WHERE (:'filter_type' = '' OR t.transaction_type = :'filter_type')
 ORDER BY t.created_at,
          t.id;
+-- @end
+
+
+-- ============================================================
+-- Report 6 (admin): Transaction amount by customer, account and type
+-- SUCCESS transactions only. Each account side of a transaction is
+-- one row: money out is a debit, money in a credit, so a transfer
+-- appears under both accounts. GROUPING SETS add a subtotal row per
+-- customer and one grand total row (ADR-029).
+-- Filters: filter_type, filter_customer, filter_account.
+-- ============================================================
+
+\echo
+\echo '=== Report 6: Transaction amount by customer, account and type ==='
+
+-- @report amount_by_customer_account
+:explain_prefix
+WITH legs AS (
+    SELECT t.source_account_id AS account_id,
+           t.transaction_type,
+           t.amount AS debit_amount,
+           CAST(0 AS NUMERIC(19, 2)) AS credit_amount
+    FROM transactions t
+    WHERE t.status = 'SUCCESS'
+      AND t.source_account_id IS NOT NULL
+      AND (:'filter_type' = '' OR t.transaction_type = :'filter_type')
+    UNION ALL
+    SELECT t.destination_account_id AS account_id,
+           t.transaction_type,
+           CAST(0 AS NUMERIC(19, 2)) AS debit_amount,
+           t.amount AS credit_amount
+    FROM transactions t
+    WHERE t.status = 'SUCCESS'
+      AND t.destination_account_id IS NOT NULL
+      AND (:'filter_type' = '' OR t.transaction_type = :'filter_type')
+)
+SELECT CASE GROUPING(c.customer_id, a.account_number, l.transaction_type)
+           WHEN 0 THEN 'DETAIL'
+           WHEN 3 THEN 'CUSTOMER TOTAL'
+           ELSE 'GRAND TOTAL'
+       END AS row_type,
+       c.customer_id,
+       c.full_name AS customer_name,
+       a.account_number,
+       l.transaction_type,
+       COUNT(*) AS transaction_count,
+       SUM(l.debit_amount) AS debit_amount,
+       SUM(l.credit_amount) AS credit_amount,
+       SUM(l.credit_amount) - SUM(l.debit_amount) AS net_amount
+FROM legs l
+JOIN accounts a ON a.account_id = l.account_id
+JOIN customers c ON c.customer_id = a.customer_id
+WHERE (:'filter_customer' = ''
+       OR a.customer_id = CAST(NULLIF(:'filter_customer', '') AS bigint))
+  AND (:'filter_account' = '' OR a.account_number = :'filter_account')
+GROUP BY GROUPING SETS (
+    (c.customer_id, c.full_name, a.account_number, l.transaction_type),
+    (c.customer_id, c.full_name),
+    ()
+)
+ORDER BY GROUPING(c.customer_id),
+         c.customer_id,
+         GROUPING(a.account_number),
+         a.account_number,
+         l.transaction_type;
 -- @end
 
 -- ============================================================

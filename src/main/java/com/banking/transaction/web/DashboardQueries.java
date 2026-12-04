@@ -75,6 +75,7 @@ public class DashboardQueries {
                        a.balance,
                        a.customer_id,
                        c.full_name AS customer_name,
+                       c.kyc_status,
                        a.updated_at
                 FROM accounts a
                 JOIN customers c ON c.customer_id = a.customer_id

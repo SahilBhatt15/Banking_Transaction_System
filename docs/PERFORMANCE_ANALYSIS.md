@@ -390,3 +390,41 @@ SUCCESS). Source: target/performance-results/performance-20261205-023049.md
   replaced by a single run.
 - The test asserts only that 20 workers are faster than 1; it has no
   fixed TPS threshold, so a slower machine does not fail it.
+## 13. 100,000 Requests per Run (2026-12-05)
+
+The assignment says 50,000 or more transactions. The same automated
+test was run with twice the requests:
+
+    mvn test -Pperformance "-Dbenchmark.requests=100000"
+
+Test time 271.1 s, BUILD SUCCESS. The test asserts that every run
+answered exactly 100,000 requests. Source:
+benchmark-results/performance-100k-20261205-035706.md (a copy of the
+report from target/performance-results/).
+
+This run already includes the Phase 19 code: the locking query joins
+customers to read the KYC status (ADR-027). The seeded workload uses
+the same four channels as before, so it is the same kind of workload.
+
+| Workers | Time | TPS | Speedup vs 1 worker |
+|---:|---:|---:|---:|
+| 1 | 160.7 s | 622.4 | 1.00x |
+| 5 | 44.3 s | 2,256.9 | 3.63x |
+| 10 | 32.4 s | 3,090.9 | 4.97x |
+| 20 | 27.7 s | 3,609.2 | 5.80x |
+
+- Every run: initial total 100,000,000.00, final total 100,170,817.90
+  equal to the expected total, 0 negative balances, 0 PROCESSING
+  rows, 0 execution errors, 1,949 duplicates, 3,644 FAILED.
+  SUCCESS + REJECTED was 96,356 in every run (94,277 to 94,279
+  SUCCESS), for the reason given in section 12.
+- TPS stays in the same range as with 50,000 requests (section 12:
+  626, 2,260, 2,921, 3,787). Doubling the requests roughly doubles
+  the time; throughput does not fall as the tables grow to 100,000
+  transactions per run.
+- The 1-worker figure (622.4) is within 1% of the 50,000-request runs
+  (626.4 and 639), so the extra join in the locking query has no
+  visible cost at this scale.
+- The UI Simulation tab accepts up to 200,000 requests per run
+  (ui.simulation.max-requests); 100,000 was verified with the test
+  above, not through the UI.

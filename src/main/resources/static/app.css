@@ -140,7 +140,10 @@ input.invalid { border-color: var(--red); outline-color: #fecaca; }
 .btn.primary:hover { background: #1e40af; }
 .btn.secondary { background: #fff; color: var(--text); border-color: #d1d5db; }
 .btn.secondary:hover { background: var(--gray-soft); }
+.btn.danger { background: var(--red); color: #fff; }
+.btn.danger:hover { background: #991b1b; }
 .btn:disabled { opacity: .6; cursor: wait; }
+h3 { font-size: 13px; margin: 18px 0 8px; color: var(--muted); text-transform: uppercase; letter-spacing: .4px; }
 .link { border: 0; background: none; color: var(--blue); cursor: pointer; font: inherit; font-weight: 600; }
 
 /* Tables */
@@ -167,6 +170,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .pill.REJECTED { background: var(--amber-soft); color: var(--amber); }
 .pill.PROCESSING { background: var(--blue-soft); color: var(--blue); }
 .pill.INACTIVE, .pill.INFO { background: var(--gray-soft); color: #4b5563; }
+.pill.FROZEN { background: #e0f2fe; color: #075985; }
+.pill.PENDING { background: var(--amber-soft); color: var(--amber); }
+.pill.VERIFIED { background: var(--green-soft); color: var(--green); }
 
 /* Result blocks */
 .result-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
@@ -221,6 +227,40 @@ h2.spaced { margin-top: 22px; }
 }
 .bar-hit:hover + .bar-tip, .bar-hit:focus + .bar-tip { display: block; }
 .bar-hit:hover ~ .bar { background: #1e40af; }
+
+/* Admin */
+.subtabs { display: inline-flex; background: #e9edf3; border-radius: 9px; padding: 3px; gap: 2px; }
+.subtabs button {
+    border: 0; background: none; cursor: pointer; font: inherit; font-weight: 600;
+    padding: 7px 14px; border-radius: 7px; color: var(--muted);
+}
+.subtabs button.active { background: #fff; color: var(--blue); box-shadow: var(--shadow); }
+.report-cards {
+    display: grid; gap: 12px; margin-bottom: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+}
+.report-card {
+    display: flex; flex-direction: column; gap: 4px; text-align: left; cursor: pointer;
+    font: inherit; padding: 12px 14px; border-radius: var(--radius);
+    background: var(--card); border: 1px solid var(--border); box-shadow: var(--shadow);
+}
+.report-card:hover { border-color: #c7d7fe; }
+.report-card.active { border-color: var(--blue); outline: 2px solid #bfd3ff; }
+.report-card .report-no { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: var(--blue); font-weight: 600; }
+.report-card .muted { font-size: 12.5px; }
+pre.plan {
+    background: #0f172a; color: #e2e8f0; padding: 14px 16px; border-radius: 8px;
+    font-size: 12px; line-height: 1.5; overflow-x: auto; margin: 0; white-space: pre;
+}
+pre.plan.log { white-space: pre-wrap; word-break: break-all; }
+.timeline { list-style: none; margin: 0; padding: 0; }
+.timeline .step { display: flex; gap: 12px; padding: 0 0 14px 0; position: relative; }
+.timeline .step:not(:last-child)::after {
+    content: ""; position: absolute; left: 6px; top: 16px; bottom: 0; width: 2px; background: var(--border);
+}
+.step-dot { width: 14px; height: 14px; border-radius: 50%; background: #c9ced6; flex: none; margin-top: 3px; }
+.step.ok .step-dot { background: var(--green); }
+.step.bad .step-dot { background: var(--red); }
 
 /* Feedback */
 .toast {

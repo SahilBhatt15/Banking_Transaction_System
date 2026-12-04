@@ -4,7 +4,7 @@
 
 A Java-based banking transaction processing system developed as part of the Newgen Software technical assignment.
 
-The project processes deposits, withdrawals and transfers concurrently
+The project processes deposits, withdrawals, transfers and UPI payments concurrently
 while ensuring financial accuracy, thread safety, database consistency,
 idempotency and auditability.
 
@@ -26,9 +26,10 @@ docs/PERFORMANCE_ANALYSIS.md.
 
 | Item | Result |
 |---|---|
-| Automated tests | 256 tests, 0 failures, 0 skipped (plus the performance test, run separately) |
+| Automated tests | 281 tests, 0 failures, 0 skipped (plus the performance test, run separately) |
 | Mandatory scenario (10,000 balance; withdrawals of 7,000 and 5,000 at the same time) | Exactly one succeeds, in 20 of 20 repetitions |
 | Benchmark, 50,000 requests per run | 639 TPS with 1 worker; 2,163 with 5; 3,131 with 10; 3,406 with 20 |
+| Performance test, 100,000 requests per run | 622 TPS with 1 worker; 2,257 with 5; 3,091 with 10; 3,609 with 20 (PERFORMANCE_ANALYSIS.md, section 13) |
 | Correctness under load | Money conserved, 0 negative balances, 0 PROCESSING rows, in all four runs |
 
 ## Selected Technology Stack
@@ -55,7 +56,7 @@ docs/PERFORMANCE_ANALYSIS.md.
 | [docs/ARCHITECTURE_DIAGRAM.md](docs/ARCHITECTURE_DIAGRAM.md) | Component, sequence and environment diagrams |
 | [docs/ER_DIAGRAM.png](docs/ER_DIAGRAM.png) | Entity relationship diagram |
 | [docs/PERFORMANCE_ANALYSIS.md](docs/PERFORMANCE_ANALYSIS.md) | Benchmark results, throughput analysis, query plans |
-| [docs/ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md) | Architecture decision records ADR-001 to ADR-026 |
+| [docs/ARCHITECTURE_DECISIONS.md](docs/ARCHITECTURE_DECISIONS.md) | Architecture decision records ADR-001 to ADR-029 |
 | [docs/screenshots/](docs/screenshots/) | Screenshots of the presentation UI |
 | [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) | Risks and their status |
 | [docs/REQUIREMENTS_CHECKLIST.md](docs/REQUIREMENTS_CHECKLIST.md) | Requirement traceability |
@@ -147,8 +148,9 @@ foreach ($db in "banking_db", "banking_test_db", "banking_benchmark_db") {
     & $psql -h localhost -U postgres -d $db -f database/schema.sql
     & $psql -h localhost -U postgres -d $db -f database/permissions.sql
 }
-# Databases created before migration 001 (schema.sql already includes it):
+# Databases created before a migration (schema.sql already includes both):
 #   & $psql -h localhost -U postgres -d $db -f database/migrations/001_requested_account_indexes.sql
+#   & $psql -h localhost -U postgres -d $db -v ON_ERROR_STOP=1 -f database/migrations/002_frozen_kyc_upi.sql
 # Optional synthetic seed data, development database only:
 & $psql -h localhost -U postgres -d banking_db -f database/seed.sql
 ```
@@ -186,6 +188,8 @@ mvn test -Pperformance
 
 - Runs only WorkerComparisonPerformanceTest: 50,000 requests with 1,
   5, 10 and 20 workers, the same settings as the full benchmark.
+- For a larger run, add `"-Dbenchmark.requests=100000"` (about twice
+  as long).
 - Fails if any run loses money, leaves a negative balance or a
   PROCESSING row, answers a request more or less than once, or if
   20 workers are not faster than 1.
@@ -210,21 +214,39 @@ with Ctrl+C.
   (about 2.5 minutes) and shows TPS, speedup and the correctness
   checks of every run. Fewer requests or worker counts can be chosen
   for a quicker demonstration.
+- Simulation accepts 50,000 or more requests per run, up to 2,00,000
+  (quick buttons for 50,000, 1,00,000 and 2,00,000).
 - Tabs: Dashboard, New Transaction, Concurrency Demo, Simulation,
-  Accounts, Transactions, Reports.
-- New Transaction checks input in the browser first (required fields,
-  amount format, different transfer accounts). The server validates
-  every request again. Tick "Skip browser checks" to see the server
-  reject invalid input.
-- Reports can be filtered by transaction type, customer ID and
-  account number. The same filters work with psql:
-  `-v filter_type=TRANSFER -v filter_customer=440 -v filter_account=BMK000100`.
+  Accounts, Transactions, Admin.
+- New Transaction: deposit, withdrawal, transfer and UPI payment (a
+  transfer through the UPI channel, at most ₹1,00,000). Before
+  sending, the browser checks the input format and then the accounts:
+  they exist and are not inactive; for a debit, the account is not
+  frozen, the customer's KYC is verified and the balance is enough.
+  The server checks everything again on the locked rows. Tick "Skip
+  browser checks" to see the server reject or fail the request
+  instead. The result lists each gate and links to the trace.
+- Admin (branch manager view):
+  - Reports: six reports, each filterable by transaction type,
+    customer ID and account number, with "Query plan"
+    (EXPLAIN ANALYZE) and "Export CSV". The same filters work with
+    psql:
+    `-v filter_type=TRANSFER -v filter_customer=440 -v filter_account=BMK000100`.
+  - Transaction trace: the lifecycle of one transaction, its database
+    rows and its log lines, from the UI request to the commit.
+  - Account controls: freeze or activate an account, set a
+    customer's KYC to pending or verified.
+- The UI writes its log to logs/banking-ui.log.
 - If port 8090 is in use, add `--server.port=8095` to the arguments:
   `"-Dspring-boot.run.arguments=--server.port=8095"`.
 
 ![Simulation: 50,000 requests with 1, 5, 10 and 20 workers](docs/screenshots/simulation.png)
 
 ![Concurrency demo](docs/screenshots/concurrency-demo.png)
+
+![New Transaction: UPI payment with every validation gate](docs/screenshots/new-transaction.png)
+
+![Admin: transaction trace from the UI request to the database](docs/screenshots/admin-trace.png)
 
 ### Quick demonstration (under a minute, including startup)
 

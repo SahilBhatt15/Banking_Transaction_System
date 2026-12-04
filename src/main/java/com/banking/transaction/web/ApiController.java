@@ -43,13 +43,16 @@ public class ApiController {
     private final DashboardQueries queries;
     private final ReportQueries reports;
     private final UiOperations operations;
+    private final TransactionTrace trace;
 
     public ApiController(DashboardQueries queries,
                          ReportQueries reports,
-                         UiOperations operations) {
+                         UiOperations operations,
+                         TransactionTrace trace) {
         this.queries = queries;
         this.reports = reports;
         this.operations = operations;
+        this.trace = trace;
     }
 
     @GetMapping("/summary")
@@ -129,6 +132,38 @@ public class ApiController {
             @PathVariable String name,
             @RequestParam Map<String, String> params) {
         return reports.run(name, params);
+    }
+
+    /** The execution plan of a report: EXPLAIN (ANALYZE, BUFFERS). */
+    @GetMapping("/reports/{name}/plan")
+    public List<String> reportPlan(
+            @PathVariable String name,
+            @RequestParam Map<String, String> params) {
+        return reports.explain(name, params);
+    }
+
+    // ------------------------------------------------------------ admin
+
+    /** Follows one transaction from the UI request to the database. */
+    @GetMapping("/admin/trace")
+    public Map<String, Object> trace(@RequestParam String transactionId) {
+        return trace.trace(transactionId);
+    }
+
+    /** Freezes, unfreezes or deactivates an account. */
+    @PostMapping("/admin/accounts/{accountNumber}/status")
+    public Map<String, Object> accountStatus(
+            @PathVariable String accountNumber,
+            @RequestBody Map<String, String> body) {
+        return operations.setAccountStatus(accountNumber, body.get("status"));
+    }
+
+    /** Sets a customer's KYC status to VERIFIED or PENDING. */
+    @PostMapping("/admin/customers/{customerId}/kyc")
+    public Map<String, Object> kycStatus(
+            @PathVariable long customerId,
+            @RequestBody Map<String, String> body) {
+        return operations.setKycStatus(customerId, body.get("kycStatus"));
     }
 
     /** Empty form fields become null, as from any other request source. */
