@@ -696,3 +696,24 @@ None.
 - Single runs cannot show differences smaller than about 10%.
 - Repeated sessions, or a dedicated machine, would be needed for
   finer comparisons.
+
+---
+
+## Phase 15 - Issue Updates (2026-12-04)
+
+### RISK-005 - processed_at Records Transaction Start Time
+
+- Status: RESOLVED.
+- processed_at and accounts.updated_at now use clock_timestamp().
+- Before the fix, CompletionTimestampTest showed processed_at only
+  4.5 ms after created_at, although the deposit had waited more than
+  600 ms for a row lock. After the fix the test passes.
+- See DEVELOPMENT_PROGRESS.md, Phase 15.
+
+### Open Items
+
+| Item | Status |
+|---|---|
+| RISK-007: orphan PROCESSING rows | ACCEPTED, documented limitation |
+| DOC-001: stale document headers | OPEN, LOW |
+| Benchmark run-to-run variation | ACCEPTED, documented |

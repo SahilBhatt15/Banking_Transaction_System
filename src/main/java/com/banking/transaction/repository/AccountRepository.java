@@ -111,7 +111,7 @@ public class AccountRepository {
         String sql = """
                 UPDATE accounts
                 SET balance = ?,
-                    updated_at = CURRENT_TIMESTAMP
+                    updated_at = clock_timestamp()
                 WHERE account_id = ?
                 """;
 

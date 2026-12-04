@@ -1462,3 +1462,52 @@ The benchmark database now holds the data of the latest session
 (reports-20261204.txt, explain-20261204.txt) were taken on the
 222437 session's data. Those files are kept unchanged as historical
 evidence.
+
+---
+
+## Phase 15 - RISK-005: Completion Timestamps
+
+Date: 2026-12-04
+
+### Problem, Demonstrated Before the Fix
+
+In PostgreSQL, CURRENT_TIMESTAMP returns the start time of the
+current transaction.
+- T2 begins with its first statement, the non-locking account
+  lookup.
+- If T2 then waits for a row lock, the processed_at and
+  accounts.updated_at values written afterwards still show the time
+  before the wait.
+
+CompletionTimestampTest (new):
+- Another connection holds the account row lock for 600 ms while a
+  deposit waits for it.
+- The test asserts that processed_at - created_at and
+  accounts.updated_at - created_at are each at least 500 ms.
+
+On the unchanged code the test failed:
+
+    processed_at must be after the lock wait; gap was 4.505 ms
+
+### Fix
+
+CURRENT_TIMESTAMP was replaced with clock_timestamp() (the actual
+statement time) in three places:
+- TransactionRepository.updateFinalStatus: processed_at.
+- TransactionRepository.insertRejectedTransaction: processed_at.
+- AccountRepository.updateBalance: updated_at. It had the same flaw
+  and was found during this fix.
+
+created_at keeps the column default, CURRENT_TIMESTAMP. It is
+written by the single-statement claim transaction (T1), where the
+start time and the write time are the same.
+
+### Verified Results
+
+- CompletionTimestampTest passes after the fix.
+- mvn test: 233 tests, 0 failures, 0 errors, 0 skipped.
+- Build duration: 17.342 seconds. BUILD SUCCESS.
+- Test database: 0 rows in all five tables after the run.
+
+Not re-benchmarked: the change only replaces one timestamp function
+with another in three UPDATE or INSERT statements.

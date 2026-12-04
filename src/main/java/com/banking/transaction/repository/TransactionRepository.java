@@ -179,7 +179,7 @@ public class TransactionRepository {
                     status,
                     processed_at
                 )
-                VALUES (NULL, ?, ?, ?, ?, ?, 'REJECTED', CURRENT_TIMESTAMP)
+                VALUES (NULL, ?, ?, ?, ?, ?, 'REJECTED', clock_timestamp())
                 RETURNING id
                 """;
 
@@ -333,7 +333,7 @@ public class TransactionRepository {
         String sql = """
                 UPDATE transactions
                 SET status = ?,
-                    processed_at = CURRENT_TIMESTAMP
+                    processed_at = clock_timestamp()
                 WHERE id = ?
                   AND status = 'PROCESSING'
                 """;

@@ -619,3 +619,12 @@ item has execution evidence:
 
 - RISK-007 (accepted, documented in DESIGN_NOTE.md, section 8).
 - RISK-005 (open, low).
+
+---
+
+## Phase 15 - Traceability Update (2026-12-04)
+
+- RISK-005 is RESOLVED (completion timestamps use clock_timestamp(),
+  verified by CompletionTimestampTest).
+- The remaining known limitation is RISK-007, accepted and documented.
+- Regression: 233 tests, 0 failures, 0 skipped.

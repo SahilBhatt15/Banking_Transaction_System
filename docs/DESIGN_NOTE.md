@@ -222,8 +222,13 @@ Because a PROCESSING row never has balance changes, marking it FAILED
 
 ## 9. Other Limitations
 
-- processed_at uses CURRENT_TIMESTAMP, which is the transaction start
-  time, not the commit time (RISK-005).
+- processed_at and accounts.updated_at use clock_timestamp(), the
+  actual time of the write (RISK-005, resolved).
+  - created_at keeps CURRENT_TIMESTAMP. It is set by the
+    single-statement claim transaction, so the transaction start time
+    and the write time are the same moment.
+  - A timestamp records when the row was written. The COMMIT follows
+    a few milliseconds later.
 - Single application instance. Locking and idempotency are in the
   database, so several instances would remain correct, but this was
   not tested.
