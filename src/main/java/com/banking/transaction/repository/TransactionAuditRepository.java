@@ -5,6 +5,8 @@ import com.banking.transaction.model.TransactionAudit;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -66,5 +68,47 @@ public class TransactionAuditRepository {
         );
 
         return total == null ? 0L : total;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long insertAudit(
+            long transactionId,
+            String eventType,
+            String threadName,
+            String result,
+            long durationMs,
+            String message) {
+
+        String sql = """
+                INSERT INTO transaction_audit (
+                    transaction_id,
+                    event_type,
+                    thread_name,
+                    result,
+                    duration_ms,
+                    message
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                RETURNING audit_id
+                """;
+
+        Long generatedId = jdbcTemplate.queryForObject(
+                sql,
+                Long.class,
+                transactionId,
+                eventType,
+                threadName,
+                result,
+                durationMs,
+                message
+        );
+
+        if (generatedId == null) {
+            throw new IllegalStateException(
+                    "Failed to retrieve generated audit ID"
+            );
+        }
+
+        return generatedId;
     }
 }

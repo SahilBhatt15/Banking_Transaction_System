@@ -6,6 +6,8 @@ import com.banking.transaction.model.ErrorCategory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -78,5 +80,38 @@ public class FailedTransactionRepository {
         );
 
         return total == null ? 0L : total;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long insertFailure(
+            long transactionId,
+            ErrorCategory errorCategory,
+            String failureReason) {
+
+        String sql = """
+                INSERT INTO failed_transactions (
+                    transaction_id,
+                    error_category,
+                    failure_reason
+                )
+                VALUES (?, ?, ?)
+                RETURNING failure_id
+                """;
+
+        Long generatedId = jdbcTemplate.queryForObject(
+                sql,
+                Long.class,
+                transactionId,
+                errorCategory.name(),
+                failureReason
+        );
+
+        if (generatedId == null) {
+            throw new IllegalStateException(
+                    "Failed to retrieve generated failure ID"
+            );
+        }
+
+        return generatedId;
     }
 }

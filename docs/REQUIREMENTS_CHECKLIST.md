@@ -447,3 +447,33 @@ Successful repository retrieval tests do not establish
 financial transaction correctness, atomicity or concurrency
 safety. These requirements must be independently implemented
 and verified during the upcoming phases.
+---
+
+## Phase 10 - Takeover Checkpoint Progress (2026-12-04)
+
+### Implemented and Verified (Uncommitted at Checkpoint)
+
+- [x] Request validation (TransactionRequestValidator), including
+      NUL-character rejection - 51 unit tests.
+- [x] Custom exception hierarchy with error categories.
+- [x] Repository write operations with MANDATORY transaction
+      propagation - 17 integration tests.
+- [x] Pessimistic row lock query (findByIdForUpdate) - repository
+      level only.
+
+### Still Pending
+
+- [ ] Transaction service layer (deposit, withdrawal, transfer).
+- [ ] Explicit TransactionTemplate boundaries and rollback.
+- [ ] Deterministic ascending account ID lock ordering.
+- [ ] Atomic idempotent transaction ID claim and replay policy.
+- [ ] Failure and audit persistence outside rolled-back work.
+- [ ] Concurrent withdrawal test (10000 / 7000 / 5000).
+- [ ] Bounded ThreadPoolExecutor and simulator.
+- [ ] SQL reports, EXPLAIN ANALYZE, benchmarks, final docs.
+
+### Verified Test Evidence
+
+- Total tests: 100, Passed: 100, Failures: 0, Errors: 0
+- Maven result: BUILD SUCCESS
+- Test database tables empty after testing: Verified

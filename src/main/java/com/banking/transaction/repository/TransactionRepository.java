@@ -1,11 +1,16 @@
 package com.banking.transaction.repository;
 
 import com.banking.transaction.model.Transaction;
+import com.banking.transaction.model.TransactionRequest;
 import com.banking.transaction.model.TransactionStatus;
+import com.banking.transaction.model.ValidatedTransaction;
+import com.banking.transaction.util.TransactionConstants;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -100,5 +105,164 @@ public class TransactionRepository {
         );
 
         return total == null ? 0L : total;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public long insertProcessingTransaction(TransactionRequest request) {
+
+        String sql = """
+                INSERT INTO transactions (
+                    transaction_id,
+                    transaction_type,
+                    requested_source_account,
+                    requested_destination_account,
+                    requested_amount,
+                    channel,
+                    status
+                )
+                VALUES (?, ?, ?, ?, ?, ?, 'PROCESSING')
+                RETURNING id
+                """;
+
+        Long generatedId = jdbcTemplate.queryForObject(
+                sql,
+                Long.class,
+                request == null
+                        ? null
+                        : normalizeTransactionId(
+                                request.getTransactionId()),
+                request == null
+                        ? null
+                        : safeText(
+                                request.getTransactionType(),
+                                TransactionConstants.MAX_TRANSACTION_TYPE_LENGTH),
+                request == null
+                        ? null
+                        : safeText(
+                                request.getSourceAccountNumber(),
+                                TransactionConstants.MAX_REQUESTED_ACCOUNT_LENGTH),
+                request == null
+                        ? null
+                        : safeText(
+                                request.getDestinationAccountNumber(),
+                                TransactionConstants.MAX_REQUESTED_ACCOUNT_LENGTH),
+                request == null
+                        ? null
+                        : request.getAmount() == null
+                                ? null
+                                : request.getAmount().replace("\u0000", "\uFFFD"),
+                request == null
+                        ? null
+                        : safeText(
+                                request.getChannel(),
+                                TransactionConstants.MAX_CHANNEL_LENGTH)
+        );
+
+        if (generatedId == null) {
+            throw new IllegalStateException(
+                    "Failed to retrieve generated transaction ID"
+            );
+        }
+
+        return generatedId;
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int updateValidatedDetails(
+            long id,
+            ValidatedTransaction transaction,
+            Long sourceAccountId,
+            Long destinationAccountId) {
+
+        String sql = """
+                UPDATE transactions
+                SET transaction_type = ?,
+                    source_account_id = ?,
+                    destination_account_id = ?,
+                    amount = ?,
+                    channel = ?
+                WHERE id = ?
+                  AND status = 'PROCESSING'
+                """;
+
+        return jdbcTemplate.update(
+                sql,
+                transaction.getTransactionType().name(),
+                sourceAccountId,
+                destinationAccountId,
+                transaction.getAmount(),
+                transaction.getChannel().name(),
+                id
+        );
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int updateFinalStatus(
+            long id,
+            TransactionStatus status) {
+
+        if (status == null
+                || status == TransactionStatus.PROCESSING) {
+
+            throw new IllegalArgumentException(
+                    "A valid final transaction status is required"
+            );
+        }
+
+        String sql = """
+                UPDATE transactions
+                SET status = ?,
+                    processed_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                  AND status = 'PROCESSING'
+                """;
+
+        return jdbcTemplate.update(
+                sql,
+                status.name(),
+                id
+        );
+    }
+
+    private String normalizeTransactionId(String value) {
+
+        if (value == null) {
+            return null;
+        }
+
+        String normalized = value.strip();
+
+        if (normalized.isEmpty()
+                || normalized.indexOf('\u0000') >= 0
+                || normalized.length()
+                > TransactionConstants.MAX_TRANSACTION_ID_LENGTH) {
+
+            return null;
+        }
+
+        return normalized;
+    }
+
+    private String safeText(String value, int maximumLength) {
+
+        if (value == null) {
+            return null;
+        }
+
+        String sanitized = value.replace('\u0000', '\uFFFD');
+
+        int characterCount = sanitized.codePointCount(
+                0, sanitized.length()
+        );
+
+        if (characterCount <= maximumLength) {
+            return sanitized;
+        }
+
+        int endIndex = sanitized.offsetByCodePoints(
+                0, maximumLength - 1
+        );
+
+        return sanitized.substring(0, endIndex) + "…";
     }
 }

@@ -1002,3 +1002,73 @@ Repository retrieval correctness has been verified.
 Financial transaction atomicity, application-level
 idempotency and concurrency safety require separate
 implementation and verification.
+---
+
+## Phase 10 - Transaction Processing Decisions
+
+### ADR-018: Transaction Status and Error Category Mapping
+
+Status: ACCEPTED - Confirmed by the developer on 2026-12-04.
+
+| Scenario | Status | Error category |
+|---|---|---|
+| Invalid transaction ID | REJECTED | INVALID_TRANSACTION_ID |
+| Invalid transaction type | REJECTED | INVALID_TRANSACTION_TYPE |
+| Invalid or non-positive amount | REJECTED | INVALID_AMOUNT |
+| Invalid channel | REJECTED | INVALID_CHANNEL |
+| Missing or malformed account number | REJECTED | INVALID_ACCOUNT |
+| Same-account transfer | REJECTED | SAME_ACCOUNT_TRANSFER |
+| Account not found | FAILED | ACCOUNT_NOT_FOUND |
+| Inactive account | FAILED | ACCOUNT_INACTIVE |
+| Insufficient balance | FAILED | INSUFFICIENT_BALANCE |
+| Maximum balance exceeded | FAILED | BALANCE_LIMIT_EXCEEDED |
+| Database error, rollback confirmed | FAILED | DATABASE_ERROR |
+| Successfully committed transaction | SUCCESS | None |
+
+Definitions:
+
+- REJECTED: The request is invalid at the input validation
+  stage. No account is locked or read for balance purposes.
+- FAILED: The request is valid, but it cannot complete because
+  of business rules or execution conditions. Any partial work
+  is rolled back, so there is no financial impact.
+- SUCCESS: Returned only after a confirmed database commit.
+
+INVALID_ACCOUNT is not in the original developer table. It follows
+the same rule because the validator raises it at the input stage.
+
+Rationale:
+
+- This preserves the classification used in earlier development.
+- The official assignment and candidate briefing define the
+  SUCCESS, FAILED and REJECTED statuses but do not map specific
+  scenarios to them. Checked on 2026-12-04.
+- Business failures such as insufficient balance appear in the
+  mandatory report "Failed transactions grouped by reason".
+
+Superseded guidance:
+
+- PROJECT_CONTEXT.md section 11 and the master guide (section 2.2)
+  describe FAILED as technical-only. For this project, ADR-018
+  takes precedence.
+
+Open point:
+
+- The status for a duplicate transaction ID with conflicting
+  request details will be decided in CORE-04.1 (idempotent claim).
+
+### ADR-019: Two-Phase Persistence for Idempotency and Failures
+
+Status: PROPOSED
+
+1. Claim the transaction ID atomically in a short committed
+   transaction (INSERT ... ON CONFLICT DO NOTHING).
+2. Perform the financial work in a TransactionTemplate:
+   lock accounts in ascending account_id order, validate,
+   update balances, set SUCCESS, write audit, then commit.
+3. On a business rejection or technical failure, roll back the
+   financial work. Then record REJECTED or FAILED with audit
+   and failure rows in a separate transaction.
+
+Reason: Failure records survive rollbacks, and duplicate
+requests never abort the financial transaction.

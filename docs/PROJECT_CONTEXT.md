@@ -609,3 +609,25 @@ banking transaction correctness or concurrency safety.
 ### Next Phase
 
 Phase 10 - Core Transaction Processing
+---
+
+## Phase 10 - Takeover Checkpoint (2026-12-04)
+
+- Current phase: Phase 10 - Core Transaction Processing.
+- Completed: validation, custom exceptions, constants,
+  ValidatedTransaction, and repository write operations
+  (CORE-01 to CORE-04.3).
+- Verified regression: 100 tests passed, 0 failures.
+- Git branch: master. Phase 10 work is uncommitted at this
+  checkpoint.
+- Next milestone: CORE-04 - Transaction Service Layer, awaiting
+  developer confirmation.
+- Status mapping: ADR-018 (ACCEPTED). It supersedes the FAILED
+  definition in section 11:
+  - REJECTED: Invalid input at the validation stage.
+  - FAILED: A valid request that cannot complete because of
+    business rules (not found, inactive, insufficient balance,
+    balance limit) or a technical failure with confirmed rollback.
+  - SUCCESS: Confirmed database commit only.
+- Open decision: ADR-019 (two-phase persistence) in
+  ARCHITECTURE_DECISIONS.md.

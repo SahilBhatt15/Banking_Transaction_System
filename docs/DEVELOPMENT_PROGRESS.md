@@ -600,3 +600,82 @@ Phase 10 - Core Transaction Processing
 
 Actual financial transaction correctness, atomicity,
 idempotency and concurrency safety remain pending.
+---
+
+## Phase 10 - Takeover Checkpoint (CORE-01 to CORE-04.3)
+
+Date: 2026-12-04
+
+Development continued in a new assistant session. The existing
+project was inspected and preserved; nothing was regenerated.
+
+### Work Present Before the Takeover (Uncommitted)
+
+- Custom exception hierarchy: BankingException and six subclasses
+  (InvalidTransaction, AccountNotFound, AccountInactive,
+  InsufficientBalance, BalanceLimitExceeded, DuplicateTransaction).
+- util/MonetaryConstants and util/TransactionConstants.
+- model/ValidatedTransaction.
+- service/TransactionRequestValidator with NUL-character rejection
+  for transaction IDs and account numbers.
+- Repository write operations using
+  @Transactional(propagation = MANDATORY):
+  - AccountRepository: findByIdForUpdate (SELECT ... FOR UPDATE),
+    updateBalance.
+  - TransactionRepository: insertProcessingTransaction,
+    updateValidatedDetails, updateFinalStatus.
+  - TransactionAuditRepository: insertAudit.
+  - FailedTransactionRepository: insertFailure.
+- Four repository write test classes and the validator test class.
+
+### Changes Made During the Takeover
+
+- Added three validator tests that build the NUL character with
+  (char) 0 concatenation:
+  - shouldRejectTransactionIdContainingNulCharacter
+  - shouldRejectSourceAccountContainingNulCharacter
+  - shouldRejectDestinationAccountContainingNulCharacter
+- No production code was changed.
+
+### Verified Test Results
+
+Targeted run: mvn "-Dtest=TransactionRequestValidatorTest" test
+- Tests: 51, Failures: 0, Errors: 0, Skipped: 0
+
+Full regression: mvn test
+- Tests: 100, Failures: 0, Errors: 0, Skipped: 0
+- Build duration: 6.249 seconds
+- Maven result: BUILD SUCCESS
+
+| Test Class | Tests |
+|---|---:|
+| BankingTransactionApplicationTests | 3 |
+| CustomerRepositoryTest | 3 |
+| AccountRepositoryTest | 7 |
+| AccountRepositoryWriteTest | 4 |
+| TransactionRepositoryTest | 8 |
+| TransactionRepositoryWriteTest | 6 |
+| TransactionAuditRepositoryTest | 5 |
+| TransactionAuditRepositoryWriteTest | 3 |
+| FailedTransactionRepositoryTest | 6 |
+| FailedTransactionRepositoryWriteTest | 4 |
+| TransactionRequestValidatorTest | 51 |
+| Total | 100 |
+
+The earlier figure of 97 tests predates the three NUL tests.
+
+### Verified Database Safety
+
+- Test log confirmed connection to banking_test_db as
+  banking_test_user (BankingTestPool).
+- All write test classes verify current_database() and
+  current_user before inserting fixtures, and roll back
+  through class-level @Transactional.
+- After the full run, all five test tables contained 0 rows.
+- The development database was not accessed.
+
+### Next Milestone
+
+CORE-04 - Transaction Service Layer (awaiting confirmation).
+See KNOWN_ISSUES.md Phase 10 for the risks that CORE-04 must
+address.

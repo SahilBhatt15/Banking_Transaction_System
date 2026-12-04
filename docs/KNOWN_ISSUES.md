@@ -438,3 +438,88 @@ None reported.
 Phase 10 - Core Transaction Processing
 
 Financial correctness must remain the highest priority.
+---
+
+## Phase 10 - Takeover Review Findings (2026-12-04)
+
+None of these break the current 100 passing tests. They are
+design risks that the Transaction Service Layer (CORE-04)
+must address before financial correctness can be claimed.
+
+### RISK-001 - Duplicate Insert Aborts the Database Transaction
+
+- Severity: HIGH
+- Status: OPEN
+- Component: TransactionRepository.insertProcessingTransaction
+- Description: Uses a plain INSERT. A duplicate transaction_id
+  raises DuplicateKeyException, and PostgreSQL then aborts the
+  whole surrounding transaction.
+- Proposed solution: Claim the ID with
+  INSERT ... ON CONFLICT (transaction_id) DO NOTHING RETURNING id
+  in its own short transaction. On conflict, load the existing
+  row and apply the replay policy (ADR-010).
+
+### RISK-002 - Replay Comparison Cannot Use Stored Raw Fields
+
+- Severity: MEDIUM
+- Status: OPEN
+- Description: Stored requested_* fields are sanitized (NUL
+  replaced) and truncated, so they cannot reliably prove that a
+  repeated request is identical.
+- Proposed solution: Compare validated fields (type, account IDs,
+  amount, channel) or store a request fingerprint.
+
+### RISK-003 - Insufficient Balance Status Mapping
+
+- Severity: MEDIUM
+- Status: RESOLVED - Decision confirmed on 2026-12-04
+- Description: The master guide (section 2.2) and PROJECT_CONTEXT.md
+  section 11 treat FAILED as technical-only. The established project
+  design classifies insufficient balance as FAILED.
+- Resolution: Keep the existing classification. Input validation
+  errors are REJECTED. Valid requests that cannot complete
+  because of business rules or execution conditions are FAILED.
+  Insufficient balance is FAILED with INSUFFICIENT_BALANCE.
+  The official assignment does not specify otherwise.
+  See ADR-018.
+- Verification: Enforced by service-layer tests in CORE-04.
+
+### RISK-004 - Failure Records Lost on Rollback
+
+- Severity: MEDIUM
+- Status: OPEN
+- Description: failed_transactions references transactions(id).
+  If the PROCESSING row and the failure row are written inside
+  the rolled-back business transaction, both disappear.
+- Proposed solution: Commit the PROCESSING claim first. Record
+  the final status, audit and failure rows in a separate
+  transaction after a business rollback.
+
+### RISK-005 - processed_at Records Transaction Start Time
+
+- Severity: LOW
+- Status: OPEN
+- Description: In PostgreSQL, CURRENT_TIMESTAMP returns the start
+  time of the current transaction, not the completion time.
+- Proposed solution: Use clock_timestamp() for processed_at if
+  accurate completion timing is needed for reports.
+
+### RISK-006 - Unbounded requested_amount Storage
+
+- Severity: LOW
+- Status: OPEN
+- Description: requested_amount is TEXT and the raw value is not
+  length-limited before insertion.
+- Proposed solution: Truncate it with the same safeText policy.
+
+### DOC-001 - Stale Document Headers
+
+- Severity: LOW
+- Status: OPEN
+- Description: Several document headers still show Phase 06.
+  History is preserved; the latest state is in the appended
+  phase sections.
+
+### Current Blocking Issues
+
+None. Regression: 100/100 passed. Test database empty after run.

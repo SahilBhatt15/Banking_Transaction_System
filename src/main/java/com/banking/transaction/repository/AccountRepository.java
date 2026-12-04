@@ -6,7 +6,10 @@ import com.banking.transaction.model.AccountStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -84,5 +87,38 @@ public class AccountRepository {
                 """;
 
         return jdbcTemplate.query(sql, ACCOUNT_ROW_MAPPER);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<Account> findByIdForUpdate(long accountId) {
+
+        String sql = """
+                SELECT account_id, account_number, customer_id,
+                       balance, status, created_at, updated_at
+                FROM accounts
+                WHERE account_id = ?
+                FOR UPDATE
+                """;
+
+        return jdbcTemplate.query(
+                sql, ACCOUNT_ROW_MAPPER, accountId
+        ).stream().findFirst();
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public int updateBalance(long accountId, BigDecimal newBalance) {
+
+        String sql = """
+                UPDATE accounts
+                SET balance = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE account_id = ?
+                """;
+
+        return jdbcTemplate.update(
+                sql,
+                newBalance,
+                accountId
+        );
     }
 }
