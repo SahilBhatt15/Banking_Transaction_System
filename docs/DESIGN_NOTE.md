@@ -157,11 +157,14 @@ index appeared in a measured EXPLAIN ANALYZE plan
 | idx_failed_transaction_id, idx_audit_transaction_id | Foreign key joins from failure and audit rows to transactions | idx_failed_transaction_id verified in Report 5 |
 | idx_transactions_status | Rare-status lookups, such as finding stale PROCESSING rows | Not used by the reports: SUCCESS is 94% of rows, so the filter is not selective |
 | idx_failed_error_category | Filtering failures by category | Not used by Report 2, which reads all 2,787 failure rows |
+| idx_transactions_requested_source, idx_transactions_requested_destination (partial: WHERE the account ID IS NULL) | Report 5: FAILED and REJECTED rows, which keep only the requested account number | Verified: Report 5 went from 18.5 ms to 5.6 ms on identical data. Index sizes 152 kB and 160 kB |
 
-Proposed, not applied: a partial index on requested_source_account
-(and destination) WHERE the account ID IS NULL. It would remove two
-seq scans from Report 5 (about 14 ms of 23 ms). The trade-off is
-extra index maintenance on every insert.
+The partial indexes were added by migration 001
+(PERFORMANCE_ANALYSIS.md, section 10).
+- Trade-off: every claim insert adds an entry to both indexes, because
+  the account IDs are still NULL at claim time.
+- That write cost was not measurable in the benchmark: the
+  differences were within the 10.6% run-to-run variation.
 
 Reports that aggregate the whole table (Reports 1, 2 and 4) read
 every row by necessity. At much larger volumes, a periodically

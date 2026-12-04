@@ -265,3 +265,72 @@ during reconciliation (RISK-007).
   - "more than N" being strict (4 is not more than 4);
   - customer history with DEBIT, CREDIT and INTERNAL directions, and
     with FAILED and REJECTED attempts that have no account IDs.
+
+## 10. Applied Index: Requested Account Numbers (Migration 001)
+
+Date: 2026-12-04
+
+The partial indexes proposed in section 9.3 were applied, at the
+developer's request:
+- database/migrations/001_requested_account_indexes.sql, run as
+  postgres on all three databases;
+- schema.sql, for new setups.
+
+### 10.1 Report 5 Before and After (identical data)
+
+Setup:
+- Data: 49,017 transactions from
+  benchmark-results/benchmark-20261204-225205.md.
+- customer_id=1021, 659 result rows in both cases.
+- Raw plans: benchmark-results/explain-index-20261204.txt.
+
+| | Before | After |
+|---|---:|---:|
+| Execution time, median of 5 runs | 18.5 ms | 5.6 ms |
+| Failed-row lookup, source side | Bitmap scan of 19,741 rows (source_account_id IS NULL) | Index scan on idx_transactions_requested_source, 1 row per account |
+| Failed-row lookup, destination side | Seq scan, 16,921 rows read | Index scan on idx_transactions_requested_destination, 2 rows per account |
+
+Index sizes:
+- idx_transactions_requested_source: 152 kB.
+- idx_transactions_requested_destination: 160 kB.
+- For comparison, the full idx_transactions_source_account is
+  1,216 kB.
+
+### 10.2 Write Cost
+
+How the cost arises:
+- The claim (T1) inserts each row with both account IDs NULL, so
+  every new row is added to both partial indexes.
+- When T2 sets the IDs, the new row version no longer matches the
+  index predicate.
+- The cost is therefore two extra index insertions per request.
+
+Measured with the same benchmark, without and with the indexes:
+
+| Workers | Without (225205) | With (230451) | Change |
+|---:|---:|---:|---:|
+| 1 | 635.5 | 623.1 | -2.0% |
+| 5 | 2,223.7 | 2,210.0 | -0.6% |
+| 10 | 3,130.6 | 2,958.6 | -5.5% |
+| 20 | 3,765.9 | 3,771.9 | +0.2% |
+
+Conclusion:
+- The differences go in both directions.
+- They are within the run-to-run variation already observed without
+  any change: 3,405.9 compared with 3,765.9 TPS at 20 workers
+  (benchmark-20261204-222437 compared with 225205), a 10.6%
+  difference.
+- The write cost is therefore not measurable at this scale. This
+  does not mean it is zero.
+- Both runs passed every correctness check.
+
+### 10.3 Note on Run-to-Run Variation
+
+Three sessions on the same machine gave these TPS figures at 20
+workers:
+- 3,405.9;
+- 3,765.9;
+- 3,771.9.
+
+Single benchmark runs should therefore be compared with care. Section
+4 keeps the first official session unchanged.

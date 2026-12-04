@@ -675,3 +675,24 @@ None. Regression: 186/186 passed. Test database empty after run.
 ### Current Blocking Issues
 
 None.
+
+---
+
+## Phase 14 - Issue Updates (2026-12-04)
+
+### Proposed Partial Indexes for Report 5
+
+- Status: RESOLVED. Applied by migration 001.
+- Report 5 improved from 18.5 ms to 5.6 ms.
+- No measurable benchmark cost. See PERFORMANCE_ANALYSIS.md,
+  section 10.
+
+### NEW - Benchmark Run-to-Run Variation
+
+- Severity: LOW
+- Status: ACCEPTED - documented.
+- At 20 workers, three sessions gave 3,405.9, 3,765.9 and 3,771.9 TPS
+  on the same machine.
+- Single runs cannot show differences smaller than about 10%.
+- Repeated sessions, or a dedicated machine, would be needed for
+  finer comparisons.

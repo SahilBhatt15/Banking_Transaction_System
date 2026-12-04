@@ -260,6 +260,18 @@ CREATE INDEX idx_failed_transaction_id
 CREATE INDEX idx_failed_error_category
     ON failed_transactions(error_category);
 
+-- FAILED and REJECTED rows have NULL account IDs (ADR-019), so the
+-- customer history report finds them by requested account number.
+-- Partial: only rows without a linked account are indexed.
+-- Added by database/migrations/001_requested_account_indexes.sql.
+CREATE INDEX idx_transactions_requested_source
+    ON transactions(requested_source_account)
+    WHERE source_account_id IS NULL;
+
+CREATE INDEX idx_transactions_requested_destination
+    ON transactions(requested_destination_account)
+    WHERE destination_account_id IS NULL;
+
 
 COMMIT;
 

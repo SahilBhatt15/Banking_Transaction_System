@@ -1398,3 +1398,67 @@ Test-order defect found and fixed:
 
 The Mermaid diagrams were written by hand and have not been rendered
 locally. GitHub renders Mermaid when the repository is viewed.
+
+---
+
+## Phase 14 - Migration 001: Requested Account Partial Indexes
+
+Date: 2026-12-04
+
+The developer approved applying the partial indexes proposed in
+Phase 12.
+
+### Implemented
+
+- database/migrations/001_requested_account_indexes.sql:
+  - CREATE INDEX IF NOT EXISTS for both indexes, then ANALYZE.
+  - Run by the developer as postgres on banking_db, banking_test_db
+    and banking_benchmark_db. All three reported CREATE INDEX twice,
+    then COMMIT.
+- schema.sql contains the same two indexes for new setups.
+- SchemaIndexTest (1) checks that both indexes exist with the
+  partial predicate.
+  - Before the migration it failed: "idx_transactions_requested_source
+    is missing".
+  - After the migration it passed.
+
+### Measured
+
+Report 5 on identical data (49,017 transactions, customer_id=1021,
+659 rows), median of 5 runs:
+
+| | Report 5 |
+|---|---:|
+| Before | 18.5 ms |
+| After | 5.6 ms |
+
+- The two failed-row branches changed from scans of about 17,000 to
+  20,000 rows to index scans returning 1 to 2 rows per account.
+- Evidence: benchmark-results/explain-index-20261204.txt.
+
+Benchmark without the indexes (225205) and with them (230451):
+
+| Workers | Change |
+|---:|---:|
+| 1 | -2.0% |
+| 5 | -0.6% |
+| 10 | -5.5% |
+| 20 | +0.2% |
+
+- This is within the 10.6% run-to-run variation seen without any
+  change. The write cost was not measurable at this scale.
+- All runs passed every correctness check.
+
+### Verified Results
+
+- mvn test: 232 tests, 0 failures, 0 errors, 0 skipped.
+- Build duration: 19.683 seconds. BUILD SUCCESS.
+- Test database: 0 rows in all five tables after the run.
+
+### Note
+
+The benchmark database now holds the data of the latest session
+(230451). The earlier report and plan outputs
+(reports-20261204.txt, explain-20261204.txt) were taken on the
+222437 session's data. Those files are kept unchanged as historical
+evidence.

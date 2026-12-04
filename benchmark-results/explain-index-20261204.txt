@@ -1,0 +1,199 @@
+Report 5 (customer history) query plans, before and after migration 001.
+Database: banking_benchmark_db, 49,017 transactions from benchmark-20261204-225205.md (identical data for both).
+customer_id=1021, 659 result rows. Execution times over 5 runs:
+  before: 18.535, 17.54, 18.529, 20.794, 21.119 ms (median 18.535)
+  after:  5.613, 5.707, 5.546, 5.122, 5.982 ms (median 5.613)
+
+=== BEFORE (without requested-account partial indexes) ===
+=== Report 5: Complete transaction history for a customer ===
+                                                                                               QUERY PLAN                                                                                               
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=5296.09..5296.35 rows=103 width=186) (actual time=20.759..20.810 rows=659 loops=1)
+   Sort Key: t.created_at, t.id
+   Sort Method: quicksort  Memory: 110kB
+   Buffers: shared hit=9163
+   CTE customer_accounts
+     ->  Index Scan using idx_accounts_customer_id on accounts a  (cost=0.28..8.30 rows=1 width=18) (actual time=0.020..0.037 rows=10 loops=1)
+           Index Cond: (customer_id = 1021)
+           Buffers: shared hit=19
+   ->  Nested Loop Left Join  (cost=3585.47..5284.35 rows=103 width=186) (actual time=13.193..20.340 rows=659 loops=1)
+         Buffers: shared hit=9160
+         ->  Nested Loop Left Join  (cost=3577.16..4426.10 rows=103 width=115) (actual time=13.179..18.504 rows=659 loops=1)
+               Buffers: shared hit=7814
+               ->  Nested Loop Left Join  (cost=3576.88..4394.84 rows=103 width=113) (actual time=13.172..17.446 rows=659 loops=1)
+                     Buffers: shared hit=6370
+                     ->  Nested Loop  (cost=3576.60..4363.58 rows=103 width=111) (actual time=13.158..16.300 rows=659 loops=1)
+                           Buffers: shared hit=4774
+                           ->  GroupAggregate  (cost=3576.31..3578.88 rows=103 width=10) (actual time=13.144..13.653 rows=659 loops=1)
+                                 Group Key: t_1.id
+                                 Buffers: shared hit=2771
+                                 ->  Sort  (cost=3576.31..3576.56 rows=103 width=40) (actual time=13.139..13.209 rows=663 loops=1)
+                                       Sort Key: t_1.id
+                                       Sort Method: quicksort  Memory: 48kB
+                                       Buffers: shared hit=2771
+                                       ->  Append  (cost=4.60..3572.86 rows=103 width=40) (actual time=0.053..13.023 rows=663 loops=1)
+                                             Buffers: shared hit=2771
+                                             ->  Nested Loop  (cost=4.60..141.48 rows=40 width=40) (actual time=0.052..0.520 rows=326 loops=1)
+                                                   Buffers: shared hit=361
+                                                   ->  CTE Scan on customer_accounts ca  (cost=0.00..0.02 rows=1 width=8) (actual time=0.023..0.044 rows=10 loops=1)
+                                                         Buffers: shared hit=19
+                                                   ->  Bitmap Heap Scan on transactions t_1  (cost=4.60..141.06 rows=40 width=16) (actual time=0.010..0.041 rows=33 loops=10)
+                                                         Recheck Cond: (source_account_id = ca.account_id)
+                                                         Heap Blocks: exact=322
+                                                         Buffers: shared hit=342
+                                                         ->  Bitmap Index Scan on idx_transactions_source_account  (cost=0.00..4.59 rows=40 width=0) (actual time=0.005..0.005 rows=60 loops=10)
+                                                               Index Cond: (source_account_id = ca.account_id)
+                                                               Buffers: shared hit=20
+                                             ->  Nested Loop  (cost=4.59..138.35 rows=39 width=40) (actual time=0.022..0.364 rows=308 loops=1)
+                                                   Buffers: shared hit=329
+                                                   ->  CTE Scan on customer_accounts ca_1  (cost=0.00..0.02 rows=1 width=8) (actual time=0.000..0.002 rows=10 loops=1)
+                                                   ->  Bitmap Heap Scan on transactions t_2  (cost=4.59..137.94 rows=39 width=16) (actual time=0.008..0.031 rows=31 loops=10)
+                                                         Recheck Cond: (destination_account_id = ca_1.account_id)
+                                                         Heap Blocks: exact=309
+                                                         Buffers: shared hit=329
+                                                         ->  Bitmap Index Scan on idx_transactions_destination_account  (cost=0.00..4.58 rows=39 width=0) (actual time=0.004..0.004 rows=56 loops=10)
+                                                               Index Cond: (destination_account_id = ca_1.account_id)
+                                                               Buffers: shared hit=20
+                                             ->  Hash Join  (cost=361.32..1629.86 rows=11 width=40) (actual time=2.496..6.102 rows=11 loops=1)
+                                                   Hash Cond: ((t_3.requested_source_account)::text = (ca_2.account_number)::text)
+                                                   Buffers: shared hit=1084
+                                                   ->  Bitmap Heap Scan on transactions t_3  (cost=361.28..1555.69 rows=19741 width=18) (actual time=1.716..4.924 rows=16582 loops=1)
+                                                         Recheck Cond: (source_account_id IS NULL)
+                                                         Heap Blocks: exact=997
+                                                         Buffers: shared hit=1084
+                                                         ->  Bitmap Index Scan on idx_transactions_source_account  (cost=0.00..356.35 rows=19741 width=0) (actual time=1.609..1.609 rows=68335 loops=1)
+                                                               Index Cond: (source_account_id IS NULL)
+                                                               Buffers: shared hit=87
+                                                   ->  Hash  (cost=0.02..0.02 rows=1 width=78) (actual time=0.005..0.006 rows=10 loops=1)
+                                                         Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                                         ->  CTE Scan on customer_accounts ca_2  (cost=0.00..0.02 rows=1 width=78) (actual time=0.001..0.001 rows=10 loops=1)
+                                             ->  Hash Join  (cost=0.03..1662.65 rows=13 width=40) (actual time=0.405..5.997 rows=18 loops=1)
+                                                   Hash Cond: ((t_4.requested_destination_account)::text = (ca_3.account_number)::text)
+                                                   Buffers: shared hit=997
+                                                   ->  Seq Scan on transactions t_4  (cost=0.00..1585.23 rows=20602 width=18) (actual time=0.017..5.021 rows=16921 loops=1)
+                                                         Filter: (destination_account_id IS NULL)
+                                                         Rows Removed by Filter: 32096
+                                                         Buffers: shared hit=997
+                                                   ->  Hash  (cost=0.02..0.02 rows=1 width=78) (actual time=0.008..0.010 rows=10 loops=1)
+                                                         Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                                         ->  CTE Scan on customer_accounts ca_3  (cost=0.00..0.02 rows=1 width=78) (actual time=0.001..0.003 rows=10 loops=1)
+                           ->  Index Scan using pk_transactions on transactions t  (cost=0.29..7.61 rows=1 width=109) (actual time=0.003..0.003 rows=1 loops=659)
+                                 Index Cond: (id = t_1.id)
+                                 Buffers: shared hit=1978
+                     ->  Index Scan using pk_accounts on accounts sa  (cost=0.28..0.30 rows=1 width=18) (actual time=0.001..0.001 rows=1 loops=659)
+                           Index Cond: (account_id = t.source_account_id)
+                           Buffers: shared hit=1560
+               ->  Index Scan using pk_accounts on accounts da  (cost=0.28..0.30 rows=1 width=18) (actual time=0.001..0.001 rows=1 loops=659)
+                     Index Cond: (account_id = t.destination_account_id)
+                     Buffers: shared hit=1420
+         ->  Limit  (cost=8.31..8.31 rows=1 width=25) (actual time=0.002..0.002 rows=0 loops=659)
+               Buffers: shared hit=1346
+               ->  Sort  (cost=8.31..8.31 rows=1 width=25) (actual time=0.002..0.002 rows=0 loops=659)
+                     Sort Key: f.failure_id DESC
+                     Sort Method: quicksort  Memory: 25kB
+                     Buffers: shared hit=1346
+                     ->  Index Scan using idx_failed_transaction_id on failed_transactions f  (cost=0.28..8.30 rows=1 width=25) (actual time=0.001..0.001 rows=0 loops=659)
+                           Index Cond: (transaction_id = t.id)
+                           Buffers: shared hit=1346
+ Planning:
+   Buffers: shared hit=117
+ Planning Time: 2.066 ms
+ Execution Time: 21.119 ms
+(91 rows)
+
+
+=== AFTER (with idx_transactions_requested_source and idx_transactions_requested_destination) ===
+=== Report 5: Complete transaction history for a customer ===
+                                                                                           QUERY PLAN                                                                                            
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=6230.86..6231.36 rows=200 width=186) (actual time=5.707..5.735 rows=659 loops=1)
+   Sort Key: t.created_at, t.id
+   Sort Method: quicksort  Memory: 110kB
+   Buffers: shared hit=6990
+   CTE customer_accounts
+     ->  Bitmap Heap Scan on accounts a  (cost=4.35..28.27 rows=10 width=18) (actual time=0.060..0.070 rows=10 loops=1)
+           Recheck Cond: (customer_id = 1021)
+           Heap Blocks: exact=9
+           Buffers: shared hit=14
+           ->  Bitmap Index Scan on idx_accounts_customer_id  (cost=0.00..4.35 rows=10 width=0) (actual time=0.046..0.047 rows=10 loops=1)
+                 Index Cond: (customer_id = 1021)
+                 Buffers: shared hit=5
+   ->  Nested Loop Left Join  (cost=3005.44..6194.95 rows=200 width=186) (actual time=1.256..5.446 rows=659 loops=1)
+         Buffers: shared hit=6987
+         ->  Nested Loop Left Join  (cost=2997.13..4528.45 rows=200 width=115) (actual time=1.244..4.294 rows=659 loops=1)
+               Buffers: shared hit=5641
+               ->  Nested Loop Left Join  (cost=2996.85..4469.12 rows=200 width=113) (actual time=1.236..3.727 rows=659 loops=1)
+                     Buffers: shared hit=4246
+                     ->  Nested Loop  (cost=2996.58..4409.79 rows=200 width=111) (actual time=1.229..3.146 rows=659 loops=1)
+                           Buffers: shared hit=2725
+                           ->  HashAggregate  (cost=2996.29..2998.29 rows=200 width=10) (actual time=1.220..1.345 rows=659 loops=1)
+                                 Group Key: t_1.id
+                                 Batches: 1  Memory Usage: 121kB
+                                 Buffers: shared hit=748
+                                 ->  Append  (cost=4.55..2985.51 rows=862 width=40) (actual time=0.083..1.039 rows=663 loops=1)
+                                       Buffers: shared hit=748
+                                       ->  Nested Loop  (cost=4.55..1064.70 rows=331 width=40) (actual time=0.082..0.527 rows=326 loops=1)
+                                             Buffers: shared hit=353
+                                             ->  CTE Scan on customer_accounts ca  (cost=0.00..0.20 rows=10 width=8) (actual time=0.064..0.076 rows=10 loops=1)
+                                                   Buffers: shared hit=14
+                                             ->  Bitmap Heap Scan on transactions t_1  (cost=4.55..106.12 rows=33 width=16) (actual time=0.007..0.040 rows=33 loops=10)
+                                                   Recheck Cond: (ca.account_id = source_account_id)
+                                                   Heap Blocks: exact=319
+                                                   Buffers: shared hit=339
+                                                   ->  Bitmap Index Scan on idx_transactions_source_account  (cost=0.00..4.54 rows=33 width=0) (actual time=0.003..0.003 rows=33 loops=10)
+                                                         Index Cond: (source_account_id = ca.account_id)
+                                                         Buffers: shared hit=20
+                                       ->  Nested Loop  (cost=4.55..1064.70 rows=327 width=40) (actual time=0.017..0.319 rows=308 loops=1)
+                                             Buffers: shared hit=326
+                                             ->  CTE Scan on customer_accounts ca_1  (cost=0.00..0.20 rows=10 width=8) (actual time=0.000..0.001 rows=10 loops=1)
+                                             ->  Bitmap Heap Scan on transactions t_2  (cost=4.55..106.12 rows=33 width=16) (actual time=0.006..0.026 rows=31 loops=10)
+                                                   Recheck Cond: (ca_1.account_id = destination_account_id)
+                                                   Heap Blocks: exact=306
+                                                   Buffers: shared hit=326
+                                                   ->  Bitmap Index Scan on idx_transactions_destination_account  (cost=0.00..4.54 rows=33 width=0) (actual time=0.003..0.003 rows=31 loops=10)
+                                                         Index Cond: (destination_account_id = ca_1.account_id)
+                                                         Buffers: shared hit=20
+                                       ->  Nested Loop  (cost=3.57..408.05 rows=95 width=40) (actual time=0.021..0.078 rows=11 loops=1)
+                                             Buffers: shared hit=31
+                                             ->  CTE Scan on customer_accounts ca_2  (cost=0.00..0.20 rows=10 width=78) (actual time=0.000..0.003 rows=10 loops=1)
+                                             ->  Bitmap Heap Scan on transactions t_3  (cost=3.57..40.69 rows=10 width=18) (actual time=0.005..0.006 rows=1 loops=10)
+                                                   Recheck Cond: (((ca_2.account_number)::text = (requested_source_account)::text) AND (source_account_id IS NULL))
+                                                   Heap Blocks: exact=11
+                                                   Buffers: shared hit=31
+                                                   ->  Bitmap Index Scan on idx_transactions_requested_source  (cost=0.00..3.56 rows=10 width=0) (actual time=0.004..0.004 rows=1 loops=10)
+                                                         Index Cond: ((requested_source_account)::text = (ca_2.account_number)::text)
+                                                         Buffers: shared hit=20
+                                       ->  Nested Loop  (cost=3.57..443.74 rows=109 width=40) (actual time=0.018..0.079 rows=18 loops=1)
+                                             Buffers: shared hit=38
+                                             ->  CTE Scan on customer_accounts ca_3  (cost=0.00..0.20 rows=10 width=78) (actual time=0.000..0.001 rows=10 loops=1)
+                                             ->  Bitmap Heap Scan on transactions t_4  (cost=3.57..44.24 rows=11 width=18) (actual time=0.005..0.006 rows=2 loops=10)
+                                                   Recheck Cond: (((ca_3.account_number)::text = (requested_destination_account)::text) AND (destination_account_id IS NULL))
+                                                   Heap Blocks: exact=18
+                                                   Buffers: shared hit=38
+                                                   ->  Bitmap Index Scan on idx_transactions_requested_destination  (cost=0.00..3.57 rows=11 width=0) (actual time=0.004..0.004 rows=2 loops=10)
+                                                         Index Cond: ((requested_destination_account)::text = (ca_3.account_number)::text)
+                                                         Buffers: shared hit=20
+                           ->  Index Scan using pk_transactions on transactions t  (cost=0.29..7.05 rows=1 width=109) (actual time=0.002..0.002 rows=1 loops=659)
+                                 Index Cond: (id = t_1.id)
+                                 Buffers: shared hit=1977
+                     ->  Index Scan using pk_accounts on accounts sa  (cost=0.28..0.30 rows=1 width=18) (actual time=0.001..0.001 rows=1 loops=659)
+                           Index Cond: (account_id = t.source_account_id)
+                           Buffers: shared hit=1521
+               ->  Index Scan using pk_accounts on accounts da  (cost=0.28..0.30 rows=1 width=18) (actual time=0.001..0.001 rows=1 loops=659)
+                     Index Cond: (account_id = t.destination_account_id)
+                     Buffers: shared hit=1395
+         ->  Limit  (cost=8.31..8.31 rows=1 width=25) (actual time=0.001..0.001 rows=0 loops=659)
+               Buffers: shared hit=1346
+               ->  Sort  (cost=8.31..8.31 rows=1 width=25) (actual time=0.001..0.001 rows=0 loops=659)
+                     Sort Key: f.failure_id DESC
+                     Sort Method: quicksort  Memory: 25kB
+                     Buffers: shared hit=1346
+                     ->  Index Scan using idx_failed_transaction_id on failed_transactions f  (cost=0.28..8.30 rows=1 width=25) (actual time=0.001..0.001 rows=0 loops=659)
+                           Index Cond: (transaction_id = t.id)
+                           Buffers: shared hit=1346
+ Planning:
+   Buffers: shared hit=136
+ Planning Time: 1.727 ms
+ Execution Time: 5.982 ms
+(89 rows)
+

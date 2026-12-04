@@ -26,7 +26,7 @@ docs/PERFORMANCE_ANALYSIS.md.
 
 | Item | Result |
 |---|---|
-| Automated tests | 231 tests, 0 failures, 0 skipped |
+| Automated tests | 232 tests, 0 failures, 0 skipped |
 | Mandatory scenario (10,000 balance; withdrawals of 7,000 and 5,000 at the same time) | Exactly one succeeds, in 20 of 20 repetitions |
 | Benchmark, 50,000 requests per run | 639 TPS with 1 worker; 2,163 with 5; 3,131 with 10; 3,406 with 20 |
 | Correctness under load | Money conserved, 0 negative balances, 0 PROCESSING rows, in all four runs |
@@ -141,6 +141,8 @@ foreach ($db in "banking_db", "banking_test_db", "banking_benchmark_db") {
     & $psql -h localhost -U postgres -d $db -f database/schema.sql
     & $psql -h localhost -U postgres -d $db -f database/permissions.sql
 }
+# Databases created before migration 001 (schema.sql already includes it):
+#   & $psql -h localhost -U postgres -d $db -f database/migrations/001_requested_account_indexes.sql
 # Optional synthetic seed data, development database only:
 & $psql -h localhost -U postgres -d banking_db -f database/seed.sql
 ```
